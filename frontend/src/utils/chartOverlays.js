@@ -624,8 +624,11 @@ export function buildDerived({ symbol, marketBias, scenarios, currentPrice, sele
 
   // Conditional scenarios: engine scenarios with a trigger level only. Drawn as
   // dashed projections to the right of the last candle, labelled CONDITIONAL,
-  // never as a prediction or a target.
-  const items = [...(scenarios?.intraday_scenarios || []), ...(scenarios?.scalp_scenarios || [])]
+  // never as a prediction or a target. The strategy scenario the Trade Plan is
+  // built from is included, so ranking sees the plan's own scenario as the
+  // selection and legacy candidates stay secondary.
+  const items = [...(scenarios?.strategy_scenarios || []), ...(scenarios?.intraday_scenarios || []),
+    ...(scenarios?.scalp_scenarios || [])]
     .filter((sc) => typeof sc.trigger_reference === 'number' && !String(sc.status || '').includes('invalid'))
   // Visual priority only (see chartVisuals.rankScenarios); never changes validity.
   const ranks = Object.fromEntries(

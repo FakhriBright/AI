@@ -182,6 +182,18 @@ def test_breakout_requires_displacement():
     check("a CHoCH is not a breakout continuation", not find(cands({"M15": choch})[0], "breakout_continuation"))
 
 
+def test_evidence_ids_unique_but_distinct_events_kept():
+    base = dict(trend="bullish", swings=[swing("swing_low", 285, 97.0, "HL"), swing("swing_high", 280, 99.5, "HH")])
+    r = read(events=[event("BOS", "bullish", 99.5, 296)],
+             displacements=[disp("bullish", 296, 98.8, 100.2, broke=True), disp("bullish", 293, 99.0, 99.9)], **base)
+    c = find(cands({"M15": r}, price=100.0)[0], "breakout_continuation")[0]
+    ids = c["evidence_for"]
+    check("evidence_for has no repeated id (support + confluence overlap merged)", len(ids) == len(set(ids)), ids)
+    check("two different displacement events are both kept (same label, different candle)",
+          f"M15:DISPLACEMENT:bullish:{t(296)}" in ids and f"M15:DISPLACEMENT:bullish:{t(293)}" in ids, ids)
+    check("evidence for and against never share an id", not (set(ids) & set(c["evidence_against"])))
+
+
 def test_reversal_strategies():
     sw = sweep("SSL", 285, 97.0, 96.2)
     leg = fvg("bullish", 98.0, 98.8, 292)
@@ -571,8 +583,15 @@ def _ctx(state="WAITING_CONFIRMATION", action="WAIT", status="rr_below_minimum")
 def test_overlays_and_desk():
     o1 = [o for o in build_chart_overlays(_ctx())["overlays"] if o["layer"] == "strategy"]
     o2 = [o for o in build_chart_overlays(_ctx(state="IN_ZONE"))["overlays"] if o["layer"] == "strategy"]
-    check("strategy overlays: zone + invalidation + lifecycle label, drawn on every chart (MTF)",
-          sorted(o["kind"] for o in o1) == ["hline", "label", "zone"] and all(o["timeframe"] == "MTF" for o in o1), o1)
+    check("strategy overlays: zone (lifecycle in its name) + invalidation, drawn on every chart (MTF)",
+          sorted(o["kind"] for o in o1) == ["hline", "zone"] and all(o["timeframe"] == "MTF" for o in o1)
+          and any(o["kind"] == "zone" and o["name"].endswith("· WAITING_CONFIRMATION") for o in o1), o1)
+    allo = build_chart_overlays(_ctx())["overlays"]
+    label_prices = [o["price"] for o in allo if o["kind"] == "label"]
+    check("one label per price: no strategy label stacked on the Trade Plan WAITING label",
+          len(label_prices) == len(set(label_prices)) and not any(":strategy:state:" in o["id"] for o in allo), label_prices)
+    wait = next(o for o in allo if o["id"].endswith(":MTF:plan:waiting"))
+    check("the WAITING label carries the lifecycle from the Trade Plan", wait["meta"].get("lifecycle") == "WAITING_CONFIRMATION")
     check("strategy overlay ids are unique and stable across lifecycle changes (no duplicates / flicker)",
           len({o["id"] for o in o1}) == len(o1) and {o["id"] for o in o1} == {o["id"] for o in o2})
     check("overlay prices are the engine's zone / invalidation",

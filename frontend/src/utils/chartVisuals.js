@@ -355,7 +355,7 @@ export function assignEmphasis(items, { currentPrice = null } = {}) {
     const o = it.overlay
     let e = 'secondary'
     if (HISTORICAL_STATUS.has(o.status) || (it.swingRank ?? 0) >= 2) e = 'historical'
-    else if (o.layer === 'trade_plan') e = 'primary'
+    else if (o.layer === 'trade_plan' || o.layer === 'strategy') e = 'primary'
     else if (it.type === 'scenario' && ['primary', 'unranked'].includes(o.meta?.tier)) e = 'primary'
     else if ((it.type === 'bos' || it.type === 'choch') && !it.htf) e = 'primary'
     out.set(o.id, e)

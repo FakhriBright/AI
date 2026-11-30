@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { getMarketCandles } from '../services/api'
 import { formatPrice, formatDateTimeUtc } from '../utils/formatters'
+import { isAnalysisStale } from '../utils/strategyView'
 import {
   ALL_TYPES,
   CATEGORIES,
@@ -71,6 +72,12 @@ const props = defineProps({
   // Latest closed candle the analysis used (MT5 server time).
   analysisCandle: {
     type: Object,
+    default: null,
+  },
+  // Newest market data the analysis was built from: its last closed M1 bar
+  // (intelligence.evidence.timeframes.M1.last_closed_time, MT5 feed time).
+  analysisDataTime: {
+    type: String,
     default: null,
   },
   // Trade plan (existing data): its target is shown for the matching scenario only.
@@ -207,14 +214,15 @@ const visibleRange = ref(null) // price range of the last render (for Relevant O
 // Stale = the analysis is older than the market data the chart shows. Both
 // timestamps come from the MT5 feed, so a wrong server or browser clock cannot
 // make fresh analysis look stale (generated_at_utc uses the server clock).
-const isStale = computed(() => {
-  const analysisT = Date.parse(props.analysisCandle?.time_utc || '')
-  const times = candles.value.map((c) => Date.parse(c.time_utc)).filter(Number.isFinite)
-  if (!Number.isFinite(analysisT) || !times.length) return false
-  const latest = Math.max(...times)
-  const bar = times.length > 1 ? times[times.length - 1] - times[times.length - 2] : 0
-  return latest - analysisT > STALE_AFTER_MS + bar
-})
+// Reference = the analysis' newest closed M1 bar: the plan's confirmation
+// candle can be an M15 bar (strategy confirmation timeframe), which would
+// flag a fresh analysis as stale on an M5 chart.
+const isStale = computed(() => isAnalysisStale({
+  analysisDataTime: props.analysisDataTime,
+  analysisCandleTime: props.analysisCandle?.time_utc,
+  chartTimes: candles.value.map((c) => Date.parse(c.time_utc)),
+  limitMs: STALE_AFTER_MS,
+}))
 // Highlighted objects of other timeframes that are NOT drawn on this one
 // (a higher-timeframe reference already drawn here needs no hint).
 const offTimeframeHighlights = computed(() => {
@@ -991,13 +999,17 @@ function drawOverlay(geom, item, highlighted) {
         * style.fill * gain * (consolidated ? 0.35 : 1) * (EMPHASIS_STYLE[emph]?.fill ?? 1)
         // HTF backgrounds must not dominate local price action (execution charts most).
         * (htf ? (type === 'premium' || type === 'discount' ? 0.25 : tfProfile(activeTf.value).label === 'EXECUTION' ? 0.4 : 0.75) : 1)
+      // The active strategy zone re-marks a detector zone (same bounds): an
+      // outline only, so the detector's fill is not doubled.
       ctx.fillStyle = FILL_COLOR[o.color] || color
-      ctx.globalAlpha = Math.min(1, base * (highlighted ? fill + 0.14 : fill))
+      ctx.globalAlpha = Math.min(1, base * (highlighted ? fill + 0.14 : fill)) * (type === 'strategy' ? 0.25 : 1)
       ctx.fillRect(x1, yTop, w, yBottom - yTop)
       ctx.fillStyle = color
       ctx.globalAlpha = base * (consolidated ? 0.5 : 1)
       if (emph === 'primary') ctx.lineWidth += EMPHASIS_STYLE.primary.width
-      if (type === 'fvg') {
+      if (type === 'strategy') {
+        ctx.save(); ctx.lineWidth += 0.8; ctx.setLineDash([6, 3]); ctx.strokeRect(x1, yTop, w, yBottom - yTop); ctx.restore()
+      } else if (type === 'fvg') {
         // Imbalance: top/bottom edges + dashed midline (no side borders).
         ctx.beginPath()
         ctx.moveTo(x1, yTop); ctx.lineTo(x1 + w, yTop)
@@ -1030,7 +1042,8 @@ function drawOverlay(geom, item, highlighted) {
             : emph === 'primary' && o.meta?.fresh === true ? ' · fresh' : ''
         const text = ['fvg', 'ob', 'supply', 'demand'].includes(type)
           ? `${tfTag}${o.color === 'bullish' ? '▲' : '▼'} ${short}${suffix}`
-          : label
+          : type === 'strategy' ? `★ ${o.name}`
+            : label
         // Inside the zone, top-left: stays with the zone when zooming/panning.
         placeLabel(geom, text, Math.max(padding.left + 2, x1 + 4), yTop + 10, {
           align: 'left', color, priority, key: o.id, ids,
@@ -1338,7 +1351,9 @@ function drawOverlay(geom, item, highlighted) {
     case 'label': {
       const y = getY(o.price)
       // Compact on-chart tag; the blockers are in the tooltip and the Trade Plan panel.
-      placeLabel(geom, String(o.name).split(' · ')[0], right - 4, y, { color, tag: true, priority: 3, key: o.id, ids })
+      // The WAITING tag carries the strategy lifecycle (one label, not two).
+      const life = o.meta?.lifecycle ? ` · ${String(o.meta.lifecycle).replace(/_/g, ' ')}` : ''
+      placeLabel(geom, `${String(o.name).split(' · ')[0]}${life}`, right - 4, y, { color, tag: true, priority: 3, key: o.id, ids })
       break
     }
     case 'position': {

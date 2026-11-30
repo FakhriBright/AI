@@ -10,7 +10,7 @@ anything itself:
 - trendlines ........ last two confirmed swing lows (rising) / highs (falling)
 - support / resistance ... analysis/levels.py (key_levels)
 - trade plan / entry gate ... trade_plan + ai/desk.py build_entry_gate
-- active strategy ... strategy engine (zone, invalidation, lifecycle label)
+- active strategy ... strategy engine (zone with lifecycle in its name, invalidation)
 
 Each overlay carries a stable id (symbol:timeframe:type:anchor time), its
 source timeframe, exact prices, start/end times and the engine state in meta.
@@ -333,7 +333,10 @@ class _Builder:
             name="WAITING" + (f" · {plan.get('scenario_name')}" if plan.get("scenario_name") else ""),
             color="warning", status="waiting", price=anchor,
             source="ai.desk.build_entry_gate",
-            meta={"blockers": gate["blockers"], "plan_status": gate["plan_status"], "key": True},
+            meta={"blockers": gate["blockers"], "plan_status": gate["plan_status"], "key": True,
+                  # The strategy lifecycle rides on this one label (no second
+                  # label at the same price).
+                  "lifecycle": plan.get("lifecycle_state")},
         )
 
     # ---------------------------------------------------------------- active strategy
@@ -366,7 +369,8 @@ class _Builder:
         meta["timeframe"] = tf
         common = dict(timeframe="MTF", layer="strategy", status=status, time_start=_iso(active.get("anchor_time")),
                       source="strategy.engine (shadow mode)")
-        name = f"{active.get('name')} {tf} {'↑' if direction == 'bullish' else '↓'}"
+        # Lifecycle in the name (the id stays the same when it changes).
+        name = f"{active.get('name')} {tf} {'↑' if direction == 'bullish' else '↓'} · {state}"
         if high > low:
             self.add(id=f"strategy:zone:{anchor}", kind="zone", name=name, color=color,
                      price_low=low, price_high=high, meta=meta, **common)
@@ -374,11 +378,12 @@ class _Builder:
             self.add(id=f"strategy:zone:{anchor}", kind="hline", name=name, color=color,
                      price=low, meta=meta, **common)
         if inv is not None:
-            self.add(id=f"strategy:inv:{anchor}", kind="hline", name=f"Invalidation · {active.get('name')}",
-                     color="stop", price=inv, meta={"lifecycle": state, "timeframe": tf}, **common)
-        self.add(id=f"strategy:state:{anchor}", kind="label", name=f"{state} · {active.get('name')}",
-                 color="warning" if state not in ("ENTRY_VALID",) else "entry",
-                 price=high if direction == "bullish" else low, meta=meta, **common)
+            self.add(id=f"strategy:inv:{anchor}", kind="hline", name="Invalidation",
+                     color="stop", price=inv,
+                     meta={"lifecycle": state, "timeframe": tf, "strategy": active.get("name")}, **common)
+        # No separate lifecycle label: it would sit at the same price as the
+        # Trade Plan's WAITING label (trigger = zone edge); the state is in the
+        # zone name and on that label.
 
     def build(self) -> list[dict[str, Any]]:
         mtf = self.ctx.get("multi_timeframe") or {}

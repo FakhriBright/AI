@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { engineText, formatPrice } from '../utils/formatters'
+import { evidenceLabel, uniqueIds } from '../utils/strategyView'
 
 // Adaptive strategy engine output (GET /analysis -> strategy, intelligence).
 // Display only: nothing is selected, scored or computed here.
@@ -32,11 +33,10 @@ const zoneText = (z) => {
   if (!z || z.low == null || z.high == null) return '—'
   return z.low === z.high ? price(z.low) : `${price(z.low)} – ${price(z.high)}`
 }
-// Evidence id "<TF>:<TYPE>:<...>" -> "TF TYPE"
-const evidenceLabel = (id) => {
-  const [tf, type, side] = String(id).split(':')
-  return `${tf} ${human(type)}${side && !side.startsWith('20') ? ` ${side}` : ''}`
-}
+// Evidence ids are unique per event (timeframe, type, direction, event time);
+// the label keeps the event time so different events never look duplicated.
+const evidenceFor = computed(() => uniqueIds(active.value?.evidence_for))
+const evidenceAgainst = computed(() => uniqueIds(active.value?.evidence_against))
 const time = (iso) => (iso ? String(iso).slice(5, 16).replace('T', ' ') : '')
 
 // Entry only when the lifecycle is ENTRY_VALID AND the plan action is BUY/SELL (engine).
@@ -89,14 +89,14 @@ const entryReady = computed(() => life.value.state === 'ENTRY_VALID' && ['BUY', 
             <div>
               <span class="rule-label">Evidence for</span>
               <div class="sp-chips">
-                <span v-for="e in active.evidence_for" :key="e" class="chip chip-for" :title="e">{{ evidenceLabel(e) }}</span>
+                <span v-for="e in evidenceFor" :key="e" class="chip chip-for" :title="e">{{ evidenceLabel(e) }}</span>
               </div>
             </div>
             <div>
               <span class="rule-label">Evidence against</span>
               <div class="sp-chips">
-                <span v-for="e in active.evidence_against" :key="e" class="chip chip-against" :title="e">{{ evidenceLabel(e) }}</span>
-                <span v-if="!active.evidence_against?.length" class="text-xs text-muted">none detected</span>
+                <span v-for="e in evidenceAgainst" :key="e" class="chip chip-against" :title="e">{{ evidenceLabel(e) }}</span>
+                <span v-if="!evidenceAgainst.length" class="text-xs text-muted">none detected</span>
               </div>
             </div>
           </div>

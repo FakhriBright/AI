@@ -63,6 +63,7 @@ const emit = defineEmits(['retry'])
       :overlay-payload="analysisData?.chart_overlays"
       :generated-at="analysisData?.generated_at_utc"
       :analysis-candle="analysisData?.latest_candle"
+      :analysis-data-time="analysisData?.intelligence?.evidence?.timeframes?.M1?.last_closed_time"
       :live-tick="liveTick"
       :trade-plan="analysisData?.trade_plan"
       :market-bias="analysisData?.market_bias"
@@ -116,6 +117,7 @@ const emit = defineEmits(['retry'])
           :scenarios-data="analysisData?.scenarios"
           :selected-scenario="analysisData?.selected_scenario"
           :confirmation="analysisData?.confirmation"
+          :trade-plan="analysisData?.trade_plan"
           :symbol="symbol"
         />
       </div>

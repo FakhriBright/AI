@@ -7,6 +7,7 @@ import {
   formatNumber,
   getBiasBadgeClass,
 } from '../utils/formatters'
+import { orderedScenarios, scenarioCardView } from '../utils/strategyView'
 
 const props = defineProps({
   scenariosData: {
@@ -21,21 +22,34 @@ const props = defineProps({
     type: Object,
     default: null,
   },
+  // Authoritative execution decision (analysis/trade_plan.py). Display only.
+  tradePlan: {
+    type: Object,
+    default: null,
+  },
   symbol: {
     type: String,
     default: 'XAUUSDm',
   },
 })
 
-// Engine candidates (analysis/scenario.py): scalp + intraday lists. Read-only.
-const scenariosList = computed(() => {
-  const data = props.scenariosData || {}
-  const tag = (list, group) => (list || []).map((s) => ({ ...s, group }))
-  return [...tag(data.scalp_scenarios, 'scalp'), ...tag(data.intraday_scenarios, 'intraday')]
+// The Trade Plan's own scenario first (strategy scenario or legacy selection),
+// then the engine's candidate lists (analysis/scenario.py). Read-only.
+const scenariosList = computed(() => orderedScenarios(props.scenariosData, props.tradePlan)
+  .map((s) => ({ ...s, view: scenarioCardView(s, props.tradePlan) })))
+
+const decision = computed(() => {
+  const p = props.tradePlan
+  if (!p) return null
+  return {
+    action: String(p.action || 'WAIT').toUpperCase(),
+    status: String(p.status || 'waiting').replace(/_/g, ' '),
+    lifecycle: p.lifecycle_state ? String(p.lifecycle_state).replace(/_/g, ' ') : null,
+  }
 })
 
 function isScenarioSelected(scenario) {
-  return props.selectedScenario?.name === scenario.name
+  return scenario.view.role === 'plan'
 }
 
 function getScenarioIcon(direction) {
@@ -61,6 +75,15 @@ function getScenarioIcon(direction) {
       <span class="panel-subtitle">Deterministic conditional scenarios · {{ scenariosList.length }} candidates</span>
     </div>
 
+    <!-- The only execution decision; candidates below are conditions, not entries. -->
+    <div v-if="decision" class="decision-row text-xs">
+      <span class="cond-name">EXECUTION DECISION (TRADE PLAN):</span>
+      <span class="badge badge-sm" :class="decision.action === 'BUY' ? 'badge-bullish' : decision.action === 'SELL' ? 'badge-bearish' : 'badge-warning'">{{ decision.action }}</span>
+      <span>{{ decision.status }}</span>
+      <span v-if="decision.lifecycle" class="text-muted">· lifecycle {{ decision.lifecycle }}</span>
+      <span class="text-muted">· candidate scenarios below are conditions only, not entries</span>
+    </div>
+
     <div v-if="!scenariosList.length" class="text-muted text-sm">
       No scenario candidates in this analysis.
     </div>
@@ -73,7 +96,7 @@ function getScenarioIcon(direction) {
         class="scenario-card"
         :class="[
           'scenario-' + (scenario.direction || 'neutral'),
-          { 'scenario-active-card': isScenarioSelected(scenario) }
+          { 'scenario-active-card': isScenarioSelected(scenario), 'scenario-candidate-card': !isScenarioSelected(scenario) }
         ]"
       >
         <!-- Card Top Bar -->
@@ -89,14 +112,14 @@ function getScenarioIcon(direction) {
                 {{ scenario.name.replace(/_/g, ' ').toUpperCase() }}
               </h3>
               <span class="scenario-status-pill uppercase">
-                {{ scenario.group }} · Status: {{ scenario.status }}
+                {{ scenario.group }} · {{ scenario.view.statusText }}
               </span>
             </div>
           </div>
 
           <div class="scenario-header-badges">
-            <span v-if="isScenarioSelected(scenario)" class="badge badge-cyan font-bold">
-              ACTIVE SELECTION
+            <span class="badge font-bold" :class="isScenarioSelected(scenario) ? 'badge-cyan' : 'badge-neutral'">
+              {{ scenario.view.roleText }}
             </span>
             <span class="badge" :class="getBiasBadgeClass(scenario.direction)">
               {{ scenario.direction.toUpperCase() }}
@@ -145,16 +168,13 @@ function getScenarioIcon(direction) {
           <!-- Confirmation Requirement & State -->
           <div class="condition-row">
             <div class="cond-label-wrap">
-              <span class="cond-dot" :class="scenario.trigger_confirmed ? 'dot-green' : 'dot-purple'"></span>
+              <span class="cond-dot" :class="scenario.view.entryValid ? 'dot-green' : 'dot-purple'"></span>
               <span class="cond-name">CONFIRMATION:</span>
             </div>
             <div class="cond-body">
               <div class="confirm-status-row">
-                <span
-                  class="badge badge-sm"
-                  :class="scenario.trigger_confirmed ? 'badge-bullish' : 'badge-neutral'"
-                >
-                  {{ scenario.trigger_confirmed ? 'CONFIRMED' : 'AWAITING TRIGGER CANDLE' }}
+                <span class="badge badge-sm" :class="scenario.view.confirmClass">
+                  {{ scenario.view.confirmText }}
                 </span>
                 <span v-if="scenario.near_trigger" class="badge badge-sm badge-cyan">
                   NEAR TRIGGER ZONE (&le;0.25 ATR)
@@ -225,6 +245,18 @@ function getScenarioIcon(direction) {
 
 .scenario-active-card {
   border-color: var(--accent-primary);
+}
+
+.scenario-candidate-card {
+  opacity: 0.8;
+}
+
+.decision-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
 }
 
 .scenario-card-header {

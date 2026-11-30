@@ -106,6 +106,12 @@ class _Ctx:
         return self.regimes.get(tf) or {"regime": "UNKNOWN", "direction": None}
 
 
+def _unique(ids: list[str]) -> list[str]:
+    """Drop repeated evidence ids (same timeframe, type, direction and event
+    time = the same evidence); different events are all kept, order kept."""
+    return list(dict.fromkeys(ids))
+
+
 def _primary(ctx: _Ctx, eid: str, kind: str, tf: str, time: Any, detector_state: str | None = None) -> dict[str, Any]:
     item = ctx.items.get(eid)
     if item is not None:
@@ -167,8 +173,8 @@ def _score(ctx: _Ctx, spec: StrategySpec, c: dict[str, Any]) -> tuple[int, dict[
         if rng is None or not zones_overlap(low, high, rng[0], rng[1], tol):
             continue
         (same if item["direction"] == d else against).append(item["id"])
-    c["evidence_for"] += same[:5]
-    c["evidence_against"] += against[:5]
+    c["evidence_for"] = _unique(c["evidence_for"] + same[:5])
+    c["evidence_against"] = _unique(c["evidence_against"] + against[:5])
     if same:
         parts["confluence"] = min(15, 5 * len(same))
 
@@ -180,7 +186,7 @@ def _score(ctx: _Ctx, spec: StrategySpec, c: dict[str, Any]) -> tuple[int, dict[
         and anchor_bars is not None and it.get("freshness_bars") is not None
         and it["freshness_bars"] < anchor_bars
     ]
-    c["evidence_against"] += newer_opposite[:2]
+    c["evidence_against"] = _unique(c["evidence_against"] + newer_opposite[:2])
     penalty = 10 * len(against) + (10 if newer_opposite else 0)
     if penalty:
         parts["opposition"] = -min(20, penalty)
@@ -260,7 +266,7 @@ def _make(
         "primary": primary,
         "anchor_time": primary.get("time"),
         "retest": retest,
-        "evidence_for": [primary["id"]] + list(evidence_for or []),
+        "evidence_for": _unique([primary["id"]] + list(evidence_for or [])),
         "evidence_against": [],
         "regime": ctx.regime(tf)["regime"],
         # Freshness of the confirmation timeframe: a confirming close on stale
