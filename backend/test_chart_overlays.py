@@ -234,12 +234,21 @@ def test_trade_plan_waiting_never_draws_a_position():
 
 
 def test_trade_plan_ready_draws_position():
+    # Real engine output always carries `action`; the chart draws a position
+    # only when the engine's action is BUY/SELL (RR 2.0 >= minimum -> SELL).
     plan = {"status": "ready_for_manual_review", "scenario_name": "bearish_continuation", "direction": "sell",
-            "entry_price": 100.0, "stop_price": 101.0, "target_price": 98.0, "rr_ratio": 2.0}
+            "entry_price": 100.0, "stop_price": 101.0, "target_price": 98.0, "rr_ratio": 2.0, "action": "SELL"}
     p = build_chart_overlays(ctx(trade_plan=plan, scenarios=SCENARIOS))
     tp = by(p, "trade_plan")
     assert len(tp) == 1 and tp[0]["kind"] == "position"
     assert (tp[0]["entry"], tp[0]["stop"], tp[0]["target"], tp[0]["rr"]) == (100.0, 101.0, 98.0, 2.0)
+
+
+def test_ready_status_without_executable_action_draws_no_position():
+    plan = {"status": "ready_for_manual_review", "scenario_name": "bearish_continuation", "direction": "sell",
+            "entry_price": 100.0, "stop_price": 101.0, "target_price": 99.0, "rr_ratio": 1.0, "action": "WAIT"}
+    tp = by(build_chart_overlays(ctx(trade_plan=plan, scenarios=SCENARIOS)), "trade_plan")
+    assert [o["kind"] for o in tp] == ["label"], tp
 
 
 def test_schema_rejects_bad_geometry():

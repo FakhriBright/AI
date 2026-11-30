@@ -9,6 +9,7 @@ class PriceLevel:
     timeframe: str
     level_type: str
     source: str
+    time_utc: object = None  # time of the swing that formed the level
 
 
 @dataclass
@@ -20,6 +21,10 @@ class LevelZone:
     timeframes: list[str] = field(default_factory=list)
     touches: int = 0
     is_fresh: bool = False
+    # Newest source time: latest swing of an S/R cluster, or the base candle of
+    # a supply/demand zone; with its timeframe (evidence freshness). Optional.
+    time_utc: object = None
+    time_timeframe: str | None = None
 
 
 @dataclass
@@ -30,6 +35,29 @@ class KeyLevels:
     resistances: list[LevelZone] = field(default_factory=list)
     demand_zones: list[LevelZone] = field(default_factory=list)
     supply_zones: list[LevelZone] = field(default_factory=list)
+
+
+# Price-scale-aware tolerance for clustering / matching price levels:
+# 2 basis points of price. This reproduces the previous FX constant (0.0002
+# at EURUSD ~1.0-1.1) and scales with the instrument, instead of the old step
+# at price 10 (0.20 was ~0.6 bp for gold at ~3500 but ~13 bp for USDJPY at
+# ~150). Not tied to any symbol.
+LEVEL_TOLERANCE_BPS = 2.0
+
+
+def price_tolerance(price: float) -> float:
+    return abs(price) * LEVEL_TOLERANCE_BPS / 10_000
+
+
+def zones_overlap(
+    a_low: float,
+    a_high: float,
+    b_low: float,
+    b_high: float,
+    tolerance: float = 0.0,
+) -> bool:
+    """True when two price ranges overlap (or are within `tolerance`)."""
+    return a_low <= b_high + tolerance and b_low <= a_high + tolerance
 
 
 def _collect_levels(context: MultiTimeframeContext) -> list[PriceLevel]:
@@ -47,6 +75,7 @@ def _collect_levels(context: MultiTimeframeContext) -> list[PriceLevel]:
                         else "resistance"
                     ),
                     source=swing.type,
+                    time_utc=swing.time_utc,
                 )
             )
 
@@ -87,6 +116,8 @@ def _cluster_levels(
         timeframes = sorted(
             set(level.timeframe for level in cluster)
         )
+        timed = [level for level in cluster if level.time_utc is not None]
+        newest = max(timed, key=lambda level: level.time_utc) if timed else None
 
         zones.append(
             LevelZone(
@@ -96,6 +127,8 @@ def _cluster_levels(
                 level_type=cluster[0].level_type,
                 timeframes=timeframes,
                 touches=len(cluster),
+                time_utc=newest.time_utc if newest else None,
+                time_timeframe=newest.timeframe if newest else None,
             )
         )
 
@@ -142,7 +175,9 @@ def _build_supply_demand_zones(context: MultiTimeframeContext) -> tuple[list[Lev
                         level_type="demand",
                         timeframes=[timeframe],
                         touches=0 if is_fresh else 1,
-                        is_fresh=is_fresh
+                        is_fresh=is_fresh,
+                        time_utc=getattr(base_candle, "time_utc", None),
+                        time_timeframe=timeframe,
                     ))
                 elif is_bearish_impulse:
                     zone_low = min(base_candle.low, next_candle.high)
@@ -161,7 +196,9 @@ def _build_supply_demand_zones(context: MultiTimeframeContext) -> tuple[list[Lev
                         level_type="supply",
                         timeframes=[timeframe],
                         touches=0 if is_fresh else 1,
-                        is_fresh=is_fresh
+                        is_fresh=is_fresh,
+                        time_utc=getattr(base_candle, "time_utc", None),
+                        time_timeframe=timeframe,
                     ))
                     
     return supply_zones, demand_zones
@@ -191,10 +228,7 @@ def build_key_levels(
         ):
             resistances.append(level)
 
-    if current_price < 10:
-        tolerance = 0.00020
-    else:
-        tolerance = 0.20
+    tolerance = price_tolerance(current_price)
 
     support_zones = _cluster_levels(
         supports,

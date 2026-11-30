@@ -32,6 +32,15 @@ class AnalysisResponse(BaseModel):
     # older frontends ignore it.
     chart_overlays: dict[str, Any] | None = None
 
+    # Descriptive intelligence (evidence, regimes, multi-timeframe context);
+    # additive and optional, never a trade decision (see trade_plan.action).
+    intelligence: dict[str, Any] | None = None
+
+    # Adaptive strategy engine (active strategy, lifecycle, candidates,
+    # alerts; shadow mode). Additive and optional; it can only keep or
+    # downgrade trade_plan.action, never create one.
+    strategy: dict[str, Any] | None = None
+
 
 class ChatMessage(BaseModel):
     role: str  # "user", "assistant", or "system"

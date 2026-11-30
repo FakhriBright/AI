@@ -10,6 +10,7 @@ anything itself:
 - trendlines ........ last two confirmed swing lows (rising) / highs (falling)
 - support / resistance ... analysis/levels.py (key_levels)
 - trade plan / entry gate ... trade_plan + ai/desk.py build_entry_gate
+- active strategy ... strategy engine (zone, invalidation, lifecycle label)
 
 Each overlay carries a stable id (symbol:timeframe:type:anchor time), its
 source timeframe, exact prices, start/end times and the engine state in meta.
@@ -55,6 +56,11 @@ def _iso(value: Any) -> str | None:
     dt = _parse_time(value)
     return dt.isoformat() if dt else None
 
+
+# Strategy lifecycle state -> overlay status.
+LIFECYCLE_STATUS = {"WATCH": "candidate", "APPROACHING": "candidate", "IN_ZONE": "waiting",
+                    "WAITING_CONFIRMATION": "waiting", "ENTRY_VALID": "confirmed",
+                    "INVALIDATED": "invalidated", "EXPIRED": "expired"}
 
 # Engine zone state -> overlay lifecycle status (partial fill stays live).
 ZONE_STATUS = {"fresh": "active", "partial": "active", "filled": "mitigated",
@@ -330,6 +336,50 @@ class _Builder:
             meta={"blockers": gate["blockers"], "plan_status": gate["plan_status"], "key": True},
         )
 
+    # ---------------------------------------------------------------- active strategy
+    def strategy(self) -> None:
+        """The active strategy's zone, invalidation and lifecycle state
+        (services/strategy). Ids do not contain the state, so a lifecycle
+        change updates the same objects instead of adding new ones."""
+        strat = self.ctx.get("strategy") or {}
+        active = strat.get("active") or {}
+        zone = active.get("zone") or {}
+        low, high, inv = _num(zone.get("low")), _num(zone.get("high")), _num(active.get("invalidation_price"))
+        tf = active.get("timeframe")
+        if not active or low is None or high is None or tf not in TIMEFRAMES:
+            return
+        life = strat.get("lifecycle") or {}
+        state = life.get("state") or "WATCH"
+        status = LIFECYCLE_STATUS.get(state, "candidate")
+        direction = active.get("direction")
+        color = "bullish" if direction == "bullish" else "bearish"
+        anchor = f"{active.get('strategy_id')}:{direction}:{active.get('anchor_time')}"
+        meta = {
+            "key": True, "lifecycle": state, "strategy": active.get("name"), "strategy_id": active.get("strategy_id"),
+            "score": active.get("score"), "regime": active.get("regime"),
+            "evidence_for": (active.get("evidence_for") or [])[:4],
+            "evidence_against": (active.get("evidence_against") or [])[:3],
+            "reasons": (life.get("reasons") or [])[:2],
+        }
+        # Drawn as MTF (visible on every chart timeframe); the zone's own
+        # timeframe is in the name and meta.
+        meta["timeframe"] = tf
+        common = dict(timeframe="MTF", layer="strategy", status=status, time_start=_iso(active.get("anchor_time")),
+                      source="strategy.engine (shadow mode)")
+        name = f"{active.get('name')} {tf} {'↑' if direction == 'bullish' else '↓'}"
+        if high > low:
+            self.add(id=f"strategy:zone:{anchor}", kind="zone", name=name, color=color,
+                     price_low=low, price_high=high, meta=meta, **common)
+        else:
+            self.add(id=f"strategy:zone:{anchor}", kind="hline", name=name, color=color,
+                     price=low, meta=meta, **common)
+        if inv is not None:
+            self.add(id=f"strategy:inv:{anchor}", kind="hline", name=f"Invalidation · {active.get('name')}",
+                     color="stop", price=inv, meta={"lifecycle": state, "timeframe": tf}, **common)
+        self.add(id=f"strategy:state:{anchor}", kind="label", name=f"{state} · {active.get('name')}",
+                 color="warning" if state not in ("ENTRY_VALID",) else "entry",
+                 price=high if direction == "bullish" else low, meta=meta, **common)
+
     def build(self) -> list[dict[str, Any]]:
         mtf = self.ctx.get("multi_timeframe") or {}
         for tf in TIMEFRAMES:
@@ -341,7 +391,7 @@ class _Builder:
                     step(tf, data)
                 except Exception:
                     logger.exception("CHART_OVERLAY step=%s tf=%s failed", step.__name__, tf)
-        for step in (self.support_resistance, self.trade_plan):
+        for step in (self.support_resistance, self.strategy, self.trade_plan):
             try:
                 step()
             except Exception:

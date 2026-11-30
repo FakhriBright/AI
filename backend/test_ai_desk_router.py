@@ -139,7 +139,7 @@ def test_chat_system_instruction_has_no_fixed_template():
     from app.services.ai.reasoning import CHAT_SYSTEM_INSTRUCTION as S
 
     assert "Belum ada entry saat ini" not in S
-    assert "can_enter_now" in S and "desk.setups" in S
+    assert "can_enter_now" in S and "desk.plan" in S
 
 
 def _setup_ctx():
@@ -163,40 +163,93 @@ def _setup_ctx():
     }
 
 
-def test_setup_target_skips_noise_levels_and_rr_math_is_precomputed():
-    from app.services.ai.desk import build_setups
-
-    by = {s["scenario"]: s for s in build_setups(_setup_ctx())}
-    bear, bull = by["bearish_continuation"], by["bullish_reversal"]
-
-    # no ATR in this fixture: ATR checks are skipped and flagged
-    assert "atr_tidak_tersedia" in bear["ref"]["flags"]
-    # bearish: risk@ref=5, min gap=2.5 -> 98.5 skipped (noise), target=95
-    assert bear["ref"]["target"] == 95.0
-    assert bear["ref"]["rr"] == 0.8          # (99-95)/5
-    assert "rr_di_bawah_1" in bear["ref"]["flags"]
-    # market entry 100: risk=104-100=4, reward=100-95=5
-    now = bear["now"]
-    assert (now["risk"], now["reward"], now["rr"]) == (4.0, 5.0, 1.25)
-    assert bear["mode"] == "intraday"
-
-    # bullish: risk@ref=1, min gap=0.5 -> 99.4 skipped, target=105
-    assert bull["ref"]["target"] == 105.0
-    assert bull["ref"]["rr"] == 6.0
-    assert "rr_tidak_wajar_tinggi" in bull["ref"]["flags"]   # RR 6 is suspicious
-    nowb = bull["now"]
-    assert (nowb["risk"], nowb["reward"], nowb["rr"]) == (2.0, 5.0, 2.5)
+WAIT_PLAN = {
+    "scenario_name": "bearish_continuation", "direction": "bearish", "status": "rr_below_minimum",
+    "action": "WAIT", "entry_price": 99.0, "stop_price": 104.0, "target_price": 95.0,
+    "rr_ratio": 0.8, "rr_net": None, "minimum_rr": 2.0, "price_digits": 3,
+    "warnings": ["RR 0.80 is below the minimum 2.00; no executable setup"],
+}
+SELL_PLAN = {
+    "scenario_name": "bearish_continuation", "direction": "bearish", "status": "ready_for_manual_review",
+    "action": "SELL", "entry_price": 99.0, "stop_price": 100.0, "target_price": 96.5,
+    "rr_ratio": 2.5, "rr_net": 2.38, "minimum_rr": 2.0, "price_digits": 3,
+}
 
 
-def test_setup_now_invalid_when_price_beyond_stop_or_target():
-    from app.services.ai.desk import build_setups
-
+def _plan_ctx(plan, scenarios=None):
     ctx = _setup_ctx()
-    ctx["key_levels"]["current_price"] = 104.5   # above bearish stop 104
-    ctx["scenarios"]["current_price"] = 104.5
-    bear = [s for s in build_setups(ctx) if s["dir"] == "bearish"][0]
-    assert bear["now"]["verdict"] == "reject"
-    assert "melewati stop" in bear["now"]["note"] and "rr" not in bear["now"]
+    ctx["trade_plan"] = dict(plan)
+    if scenarios is not None:
+        ctx["scenarios"]["intraday_scenarios"] = scenarios
+    return ctx
+
+
+def test_desk_plan_is_the_trade_plan_verbatim():
+    from app.services.ai.desk import build_plan_view
+
+    for plan in (WAIT_PLAN, SELL_PLAN):
+        view = build_plan_view({"trade_plan": plan})
+        for key in ("entry_price", "stop_price", "target_price", "rr_ratio", "rr_net",
+                    "minimum_rr", "action", "status", "scenario_name"):
+            assert view[key] == plan.get(key), key
+    assert build_plan_view({"trade_plan": SELL_PLAN})["executable"] is True
+    assert build_plan_view({"trade_plan": WAIT_PLAN})["executable"] is False
+
+
+def test_wait_plan_is_never_executable_and_missing_levels_are_named():
+    from app.services.ai.desk import build_plan_view
+
+    view = build_plan_view({"trade_plan": {"status": "confirmed_needs_stop", "action": "WAIT", "entry_price": 101.0}})
+    assert view["executable"] is False
+    assert view["missing"] == ["stop loss", "take profit", "risk/reward"]
+    empty = build_plan_view({})
+    assert empty["executable"] is False and "entry" in empty["missing"]
+    # complete levels but no engine action: still not executable (never inferred)
+    no_action = {k: v for k, v in SELL_PLAN.items() if k != "action"}
+    assert build_plan_view({"trade_plan": no_action})["executable"] is False
+
+
+def test_desk_computes_no_levels_of_its_own():
+    import app.services.ai.desk as desk
+
+    brief = build_desk_brief(_plan_ctx(WAIT_PLAN))
+    assert "setups" not in brief
+    text = dumps(brief)
+    for forbidden in ('"raw_stop"', '"stop_src"', '"stop_note"', '"now"', '"ref"', '"reward"', '"stop_atr"'):
+        assert forbidden not in text, forbidden
+    plan = brief["plan"]
+    assert (plan["entry_price"], plan["stop_price"], plan["target_price"], plan["rr_ratio"]) == (99.0, 104.0, 95.0, 0.8)
+    level_keys = {"entry", "stop", "target", "rr", "entry_price", "stop_price", "target_price", "rr_ratio"}
+    for ref in brief["scenario_references"]:
+        assert not (set(ref) & level_keys), ref
+    for gone in ("build_setups", "_plan_view", "check_view", "_order_type", "_work_atr",
+                 "MIN_STOP_ATR", "STOP_BUFFER_ATR", "FALLBACK_STOP_ATR", "TARGET_MIN_ATR"):
+        assert not hasattr(desk, gone), gone
+
+
+def test_scenario_references_are_engine_values_only():
+    from app.services.ai.desk import build_scenario_references
+
+    sc = [{"name": "bearish_continuation", "direction": "bearish", "trigger_reference": 1.0964049999999999,
+           "invalidation_reference": 1.09683, "conviction": "low", "trigger_confirmed": False,
+           "trigger_distance_atr": 0.4},
+          {"name": "bullish_reversal", "direction": "bullish", "trigger_reference": 1.09609,
+           "invalidation_reference": None, "conviction": "low", "trigger_confirmed": False}]
+    ctx = _plan_ctx({**SELL_PLAN, "price_digits": 5}, sc)
+    refs = {r["scenario"]: r for r in build_scenario_references(ctx)}
+    bear, bull = refs["bearish_continuation"], refs["bullish_reversal"]
+    assert bear["trigger_reference"] == round(1.0964049999999999, 5) and bear["invalidation_reference"] == 1.09683
+    assert bear["is_trade_plan_scenario"] is True and bear["place_order_now"] is False
+    assert "1.0964" in bear["confirm_rule"] and "1.096404999" not in bear["confirm_rule"]
+    assert bull["invalidation_reference"] is None and "belum memberi level invalidasi" in bull["invalidation_note"]
+    assert list(refs)[0] == "bearish_continuation"  # the Trade Plan's scenario is listed first
+
+
+def test_entry_gate_and_plan_view_always_agree():
+    for plan, expected in ((WAIT_PLAN, False), (SELL_PLAN, True)):
+        brief = build_desk_brief(_plan_ctx(plan))
+        assert brief["entry_gate"]["can_enter_now"] is expected
+        assert brief["plan"]["executable"] is expected
 
 
 def _xau_ctx(price=4133.945, resistances=(4134.379, 4138.864, 4145.0)):
@@ -219,87 +272,8 @@ def _xau_ctx(price=4133.945, resistances=(4134.379, 4138.864, 4145.0)):
     }
 
 
-def test_tight_scenario_stop_is_replaced_not_sold_as_20R():
-    from app.services.ai.desk import build_setups
-
-    setup = build_setups(_xau_ctx())[0]
-    now = setup["now"]
-    # raw scenario stop is only 0.434 from price (0.22 ATR) -> naive RR ~20
-    assert now["raw_stop"] == 4134.379
-    assert now["stop_src"] == "struktur+buffer"
-    assert now["stop"] == 4139.364                # next resistance 4138.864 + 0.25*ATR(2.0)
-    assert now["stop_atr"] == 2.71                # 5.419 / 2.0
-    assert now["rr"] == 1.63                      # 8.841 / 5.419
-    assert now["rr"] < 5
-    assert now["verdict"] == "ok"                 # final numbers are healthy
-    assert "terlalu rapat" in now["stop_note"] and "2.71 ATR" in now["stop_note"]
-    assert "flags" not in now                     # replacement is info, not a warning
-    # pending view uses the real trigger with a healthy stop
-    ref = setup["ref"]
-    assert (ref["entry"], ref["stop"], ref["target"]) == (4131.238, 4134.379, 4125.104)
-    assert ref["rr"] == 1.95 and ref["verdict"] == "ok"
-
-
-def test_tight_stop_without_structure_falls_back_to_atr_stop():
-    from app.services.ai.desk import build_setups
-
-    now = build_setups(_xau_ctx(resistances=(4134.379,)))[0]["now"]
-    assert now["stop_src"] == "atr"
-    assert now["stop"] == 4135.945                # entry + 1.0 ATR
-    assert now["stop_atr"] == 1.0
-
-
-def test_target_too_close_and_wide_stop_are_flagged():
-    from app.services.ai.desk import _plan_view
-
-    lv = {"supports": [], "resistances": []}
-    close = _plan_view("bearish", 100.0, 101.5, 99.0, 2.0, lv, 100.0)
-    assert any(f.startswith("target_terlalu_dekat") for f in close["flags"])
-    wide = _plan_view("bearish", 100.0, 108.0, 92.0, 2.0, lv, 100.0)
-    assert any(f.startswith("stop_terlalu_lebar") for f in wide["flags"])
-    assert wide["verdict"] == "reject"
-    nt = _plan_view("bullish", 100.0, 98.0, None, 2.0, lv, 100.0)
-    assert nt["verdict"] == "reject" and "tidak_ada_target_layak" in nt["flags"]
-
-
-def test_replacement_stop_is_never_absurdly_far_and_unrealistic_target_rejected():
-    """Regression: a 'replaced' stop was once 10.7 ATR (22 points) away."""
-    from app.services.ai.desk import build_setups
-
-    ctx = {
-        "key_levels": {
-            "current_price": 4195.669,
-            "supports": [{"price": 4194.878}, {"price": 4173.9}, {"price": 4150.0}],
-            "resistances": [{"price": 4219.41}, {"price": 4240.0}],
-        },
-        "scenarios": {"current_price": 4195.669, "intraday_scenarios": [
-            {"name": "bullish_reversal", "direction": "bullish",
-             "trigger_reference": 4194.878, "invalidation_reference": 4194.3,
-             "atr_reference": 2.0, "conviction": "low", "trigger_confirmed": False}]},
-    }
-    setup = build_setups(ctx)[0]
-    for view in (setup["ref"], setup["now"]):
-        assert view["stop_atr"] <= 1.0           # ATR stop, not a far level
-        assert view["stop_src"] == "atr"
-        assert "level struktur terlalu jauh" in view["stop_note"]
-        assert any(f.startswith("target_terlalu_jauh") for f in view["flags"])
-        assert view["verdict"] == "reject"       # 12 ATR target is not a plan
-    assert setup["ref"]["order"] == "buy_limit"  # entry below price -> limit
-    assert "kembali di atasnya" in setup["confirm_rule"]
-
-
-def test_order_type_geometry():
-    from app.services.ai.desk import _order_type
-
-    assert _order_type("bullish", 99.0, 100.0, 2.0) == "buy_limit"
-    assert _order_type("bullish", 101.0, 100.0, 2.0) == "buy_stop"
-    assert _order_type("bearish", 101.0, 100.0, 2.0) == "sell_limit"
-    assert _order_type("bearish", 99.0, 100.0, 2.0) == "sell_stop"
-    assert _order_type("bearish", 100.1, 100.0, 2.0) == "market"
-
-
 def test_pattern_relevance_far_pattern_is_not_evidence():
-    from app.services.ai.desk import pattern_relevance, build_setups
+    from app.services.ai.desk import build_scenario_references, pattern_relevance
 
     candle = {"open": 4132, "high": 4133, "low": 4130, "close": 4131}
     far = pattern_relevance({"at": "resistance", "price": 4170.0}, candle, 4133.945, 2.0)
@@ -309,8 +283,8 @@ def test_pattern_relevance_far_pattern_is_not_evidence():
 
     reads = [{"tf": "H4", "rel": "far", "patterns": [
         {"dir": "bearish", "family": "rejection", "names": ["tweezer_top"]}]}]
-    setup = build_setups(_xau_ctx(), reads)[0]
-    assert "patterns_for" not in setup           # far pattern never supports a setup
+    ref = build_scenario_references(_xau_ctx(), reads)[0]
+    assert "patterns_for" not in ref             # far pattern never supports a scenario
 
 
 def test_brief_has_snapshot_and_mode_labelled_blockers():
@@ -326,11 +300,11 @@ def test_brief_has_snapshot_and_mode_labelled_blockers():
     assert brief["snapshot"]["time_utc"] == "2026-10-09T06:00:00+00:00"
     joined = " ".join(brief["entry_gate"]["blockers"])
     assert "[scalp]" in joined and "[intraday]" in joined   # triggers never mixed
-    assert {s["mode"] for s in brief["setups"]} == {"intraday", "scalp"}
+    assert {r["mode"] for r in brief["scenario_references"]} == {"intraday", "scalp"}
 
 
 def test_setup_patterns_only_support_same_direction():
-    from app.services.ai.desk import build_setups
+    from app.services.ai.desk import build_scenario_references
 
     reads = [{"tf": "H1", "patterns": [
         {"dir": "bearish", "family": "displacement", "names": ["bearish_engulfing"]},
@@ -338,7 +312,7 @@ def test_setup_patterns_only_support_same_direction():
         {"dir": "neutral", "family": "indecision", "names": ["doji"]},
     ]}]
     reads = [{**r, "rel": "near"} for r in reads]
-    by = {s["dir"]: s for s in build_setups(_setup_ctx(), reads)}
+    by = {r["dir"]: r for r in build_scenario_references(_setup_ctx(), reads)}
     assert by["bearish"]["patterns_for"] == ["H1 displacement [bearish_engulfing]"]
     assert by["bearish"]["patterns_against"] == ["H1 reversal_multi [morning_star]"]
     assert by["bullish"]["patterns_for"] == ["H1 reversal_multi [morning_star]"]
@@ -362,7 +336,7 @@ def test_ict_discount_favors_buy_and_killzone_flag():
 def test_chat_instruction_matches_frontend_renderer():
     from app.services.ai.reasoning import CHAT_SYSTEM_INSTRUCTION as S
 
-    for needle in ("DILARANG: tabel", "JANGAN menghitung ulang", "verdict",
+    for needle in ("DILARANG: tabel", "JANGAN menghitung ulang", "desk.plan", "JANGAN membuat level sendiri",
                    "discount mendukung BUY", "in_killzone", "jangan \"pip\""):
         assert needle in S, needle
 
@@ -376,27 +350,23 @@ if __name__ == "__main__":
 
 
 def test_unconfirmed_setup_is_reference_only_not_an_order_instruction():
-    from app.services.ai.desk import build_setups
+    from app.services.ai.desk import build_scenario_references
 
-    setup = next(s for s in build_setups(_setup_ctx()) if s["dir"] == "bullish")
-    assert setup["confirmed"] is False
-    assert setup["execution"]["status"] == "wait_for_confirmation"
-    assert setup["execution"]["place_order_now"] is False
-    assert setup["execution"]["reference_order_type"] == setup["ref"]["order"]
-    assert "reassess" in setup["execution"]["after_confirmation"].lower()
-    assert setup["now"]["order"] == "market"
+    ref = next(r for r in build_scenario_references(_setup_ctx()) if r["dir"] == "bullish")
+    assert ref["confirmed"] is False
+    assert ref["place_order_now"] is False
+    assert ref["confirm_rule"].startswith("harga menyentuh/menembus 99.0")
 
 
-def test_rejected_risk_geometry_cannot_be_called_actionable():
-    from app.services.ai.desk import _plan_view
+def test_prompts_take_numbers_only_from_the_deterministic_plan():
+    from app.services.ai import prompt as P
+    from app.services.ai.reasoning import CHAT_SYSTEM_INSTRUCTION as S
 
-    levels = {"supports": [], "resistances": []}
-    missing_atr = _plan_view("bullish", 100, 98, 105, None, levels, 100)
-    low_rr = _plan_view("bullish", 100, 98, 99.5, 1.0, levels, 100)
-    close_target = _plan_view("bullish", 100, 98, 100.5, 1.0, levels, 100)
-    assert missing_atr["verdict"] == "reject"
-    assert low_rr["verdict"] == "reject"
-    assert close_target["verdict"] == "reject"
+    rules = " ".join(P._DESK_RULES.split())
+    assert "the only source of entry/SL/TP/RR/action" in rules
+    assert "desk.setups" not in S and "desk.setups" not in P._DESK_RULES
+    assert "WAIT means WAIT" in P._DESK_RULES
+    assert "JANGAN membuat level sendiri" in S and "belum tersedia" in S
 
 
 def test_instructions_prevent_stale_trigger_order_after_confirmation():

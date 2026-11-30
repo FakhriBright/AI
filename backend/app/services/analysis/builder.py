@@ -31,11 +31,15 @@ async def build_analysis_snapshot(
     provider: MT5BridgeProvider,
     symbol: str,
     count: int = 300,
+    now: datetime | None = None,
 ) -> AnalysisSnapshot:
+    """`now` (UTC) evaluates closed / stale candles as of a past time
+    (historical replay); None = the real clock (live)."""
+    clock = {"now": now} if now is not None else {}
 
     snapshot = AnalysisSnapshot(
         symbol=symbol,
-        generated_at_utc=datetime.now(timezone.utc),
+        generated_at_utc=now or datetime.now(timezone.utc),
     )
 
     fetched = {
@@ -55,12 +59,13 @@ async def build_analysis_snapshot(
 
         candles = fetched[timeframe]
 
-        validate_candle_series(candles, timeframe, session_reopen_minutes=reopen_minutes)
+        validate_candle_series(candles, timeframe, session_reopen_minutes=reopen_minutes, **clock)
 
         analysis_candles = select_analysis_candles(
             candles,
             timeframe=timeframe,
             min_count=200,
+            **clock,
         )
 
         if len(analysis_candles) < 200:
@@ -71,7 +76,7 @@ async def build_analysis_snapshot(
 
         # Evidence for AI: CLOSED candles only. select_analysis_candles() may
         # fall back to the raw series (incl. the forming bar), so re-filter.
-        closed_candles = get_closed_candles(analysis_candles, timeframe)
+        closed_candles = get_closed_candles(analysis_candles, timeframe, **clock)
         detected_patterns = (
             detect_patterns(closed_candles, at_zone=False)
             if closed_candles

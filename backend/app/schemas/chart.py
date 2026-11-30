@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 OverlayKind = Literal["hline", "zone", "trendline", "arrow", "marker", "label", "position"]
 OverlayLayer = Literal[
     "structure", "fvg", "order_blocks", "liquidity", "trendline", "sr", "premium_discount", "trade_plan",
+    "strategy",
 ]
 OverlayStatus = Literal[
     "active", "confirmed", "candidate", "potential", "waiting",

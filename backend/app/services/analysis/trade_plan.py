@@ -1,3 +1,4 @@
+import math
 from dataclasses import dataclass, field
 
 from app.services.analysis.bias import MarketBias
@@ -73,14 +74,75 @@ class TradePlan:
     reasons: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
-    # BUY / SELL only when confirmation, a valid stop and a valid target all
-    # exist; otherwise WAIT. Position sizing does not change the action.
+    # BUY / SELL only when confirmation, a valid stop, a valid target, correct
+    # geometry and effective RR >= minimum_rr all hold; otherwise WAIT.
+    # Position sizing does not change the action. See build_trade_plan.
     action: str = "WAIT"
+    # Reward/risk after available transaction costs (broker spread), the value
+    # the minimum-RR gate uses; None when no spread data is available (the gate
+    # then uses rr_ratio). Both are rounded DOWN to 2 decimals for display.
+    rr_net: float | None = None
+    spread_cost: float | None = None
+    minimum_rr: float | None = None
     # Scenario references the plan is built from (engine values, not estimates).
     trigger_price: float | None = None
     invalidation_price: float | None = None
     # Broker precision (MT5 symbol digits) applied to every price above.
     price_digits: int | None = None
+    # Strategy that the plan's scenario carries and its lifecycle state
+    # (services/strategy); see apply_strategy_gate.
+    strategy_id: str | None = None
+    lifecycle_state: str | None = None
+
+
+RR_EPSILON = 1e-9
+# Plan statuses whose levels are complete enough to be executed (position
+# sizing may still be missing); every other status keeps action WAIT.
+EXECUTABLE_STATUSES = {"ready_for_manual_review", "confirmed_needs_risk"}
+
+
+def minimum_rr(explicit: float | None = None) -> float:
+    """The configured minimum reward/risk (core/config.py `minimum_rr`)."""
+    if explicit is not None:
+        return float(explicit)
+    from app.core.config import settings  # lazy: only the gate needs settings
+
+    return float(settings.minimum_rr)
+
+
+def _floor_2dp(value: float) -> float:
+    """Display rounding that never overstates RR (1.996 -> 1.99, not 2.00)."""
+    return math.floor((value + RR_EPSILON) * 100) / 100
+
+
+def effective_rr(
+    direction: str,
+    entry: float | None,
+    stop: float | None,
+    target: float | None,
+    cost: float | None = None,
+) -> float | None:
+    """Reward/risk from actual prices, net of a round-trip cost when known.
+
+    The spread is paid once per position: a BUY fills at ask (bid + spread), a
+    SELL exits at ask. Either way risk grows and reward shrinks by `cost`.
+    None when a price is missing / non-finite or the geometry is wrong.
+    """
+    values = (entry, stop, target)
+    if any(v is None or not math.isfinite(v) for v in values):
+        return None
+    if direction == "bullish" and stop < entry < target:
+        risk, reward = entry - stop, target - entry
+    elif direction == "bearish" and target < entry < stop:
+        risk, reward = stop - entry, entry - target
+    else:
+        return None
+    c = cost if cost is not None and math.isfinite(cost) and cost > 0 else 0.0
+    net_risk, net_reward = risk + c, reward - c
+    if net_risk <= 0:
+        return None
+    rr = max(net_reward, 0.0) / net_risk
+    return rr if math.isfinite(rr) else None
 
 
 def _round_price(value: float | None, digits: int | None) -> float | None:
@@ -186,7 +248,11 @@ def build_trade_plan(
     risk_error: str | None = None,
     stop_error: str | None = None,
     price_digits: int | None = None,
+    spread: float | None = None,
+    min_rr: float | None = None,
 ) -> TradePlan:
+    threshold = minimum_rr(min_rr)
+    cost = spread if spread is not None and math.isfinite(spread) and spread > 0 else None
     plan = _build_trade_plan(
         symbol=symbol,
         scenario=scenario,
@@ -199,22 +265,56 @@ def build_trade_plan(
         risk_error=risk_error,
         stop_error=stop_error,
         digits=price_digits,
+        cost=cost,
+        threshold=threshold,
     )
     plan.trigger_price = _round_price(scenario.trigger_reference, price_digits)
     plan.invalidation_price = _round_price(scenario.invalidation_reference, price_digits)
     plan.price_digits = price_digits
-    complete = (
-        plan.entry_price is not None
-        and plan.stop_price is not None
-        and plan.target_price is not None
-        and plan.rr_ratio is not None
+    plan.spread_cost = cost
+    plan.minimum_rr = threshold
+
+    # The ONLY place the executable action is decided (single source of truth;
+    # API, chart, entry gate and AI read this field, none recompute it).
+    rr = effective_rr(plan.direction, plan.entry_price, plan.stop_price, plan.target_price, cost)
+    executable = (
+        plan.status in EXECUTABLE_STATUSES
+        and rr is not None
+        and rr >= threshold - RR_EPSILON
     )
-    if complete and plan.direction == "bullish":
+    if executable and plan.direction == "bullish":
         plan.action = "BUY"
-    elif complete and plan.direction == "bearish":
+    elif executable and plan.direction == "bearish":
         plan.action = "SELL"
     else:
         plan.action = "WAIT"
+    return plan
+
+
+STRATEGY_BLOCKED_STATUS = "strategy_not_confirmed"
+
+
+def apply_strategy_gate(
+    plan: TradePlan,
+    entry_valid: bool,
+    strategy_id: str | None,
+    lifecycle_state: str | None,
+    reason: str,
+) -> TradePlan:
+    """Final, DOWNGRADE-ONLY step after build_trade_plan.
+
+    A BUY/SELL plan is executable only when the active strategy's lifecycle is
+    ENTRY_VALID (evidence valid and fresh, confirming close, no invalidation;
+    services/strategy/lifecycle.py). Otherwise the action becomes WAIT with
+    status STRATEGY_BLOCKED_STATUS. Levels are never changed, and a WAIT plan
+    can never become BUY/SELL here.
+    """
+    plan.strategy_id = strategy_id
+    plan.lifecycle_state = lifecycle_state
+    if plan.action in ("BUY", "SELL") and not entry_valid:
+        plan.action = "WAIT"
+        plan.status = STRATEGY_BLOCKED_STATUS
+        plan.warnings.append(f"Strategy lifecycle is not ENTRY_VALID ({lifecycle_state or 'no active strategy'}): {reason}")
     return plan
 
 
@@ -230,6 +330,8 @@ def _build_trade_plan(
     risk_error: str | None,
     stop_error: str | None,
     digits: int | None,
+    cost: float | None,
+    threshold: float,
 ) -> TradePlan:
 
     reasons = list(confirmation.reasons)
@@ -327,20 +429,29 @@ def _build_trade_plan(
         digits,
     )
     rr_ratio: float | None = None
+    rr_net: float | None = None
+    rr_gate: float | None = None
     if target_price is not None:
         try:
-            rr_ratio = round(
-                calculate_rr(
-                    direction=scenario.direction,
-                    entry_price=entry_price,
-                    stop_price=stop_price,
-                    target_price=target_price,
-                ),
-                2,
+            gross = calculate_rr(
+                direction=scenario.direction,
+                entry_price=entry_price,
+                stop_price=stop_price,
+                target_price=target_price,
             )
         except ValueError:
             target_price = None
-            rr_ratio = None
+        else:
+            if math.isfinite(gross):
+                rr_ratio = _floor_2dp(gross)
+                rr_gate = gross
+                if cost is not None:
+                    net = effective_rr(scenario.direction, entry_price, stop_price, target_price, cost)
+                    if net is not None:
+                        rr_net = _floor_2dp(net)
+                        rr_gate = net
+            else:
+                target_price = None
 
     common = dict(
         symbol=symbol,
@@ -351,6 +462,7 @@ def _build_trade_plan(
         stop_distance=stop_distance,
         target_price=target_price,
         rr_ratio=rr_ratio,
+        rr_net=rr_net,
         confirmation_type=confirmation.confirmation_type,
         stop_method=stop_plan.method,
         market_bias=market_bias,
@@ -361,6 +473,25 @@ def _build_trade_plan(
         technical_context=technical_context,
         levels_context=levels_context,
     )
+
+    # --------------------------------------------------------
+    # Complete levels but reward/risk below the configured minimum: the plan
+    # is shown for information and stays WAIT. Levels are never moved to
+    # reach the minimum.
+    # --------------------------------------------------------
+
+    if target_price is not None and rr_gate is not None and rr_gate < threshold - RR_EPSILON:
+        warnings.append(
+            f"RR {_floor_2dp(rr_gate):.2f}"
+            + (" after spread" if rr_net is not None else "")
+            + f" is below the minimum {threshold:.2f}; no executable setup"
+        )
+        return TradePlan(
+            **common,
+            status="rr_below_minimum",
+            reasons=reasons + stop_plan.reasons,
+            warnings=warnings,
+        )
 
     # --------------------------------------------------------
     # Stop exists but risk calculation unavailable

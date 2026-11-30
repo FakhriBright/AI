@@ -141,7 +141,8 @@ def select_chat_context(
     Deterministic, token-efficient context for AI Analyst Chat.
 
     Always sends the desk brief (closed candles + collapsed patterns + the
-    desk each one routes to + entry gate + conditional setups). Sections are
+    desk each one routes to + entry gate + deterministic plan + scenario
+    references as conditions). Sections are
     slimmed: candle tails instead of 200+ bars, nearest levels only, no
     duplicated trade-plan fields. No AI classifier is called.
     """

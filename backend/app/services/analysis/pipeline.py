@@ -1,4 +1,7 @@
+import asyncio
+import logging
 from dataclasses import dataclass
+from datetime import datetime
 from time import monotonic
 from typing import Any
 
@@ -21,11 +24,18 @@ from app.services.analysis.levels import KeyLevels, build_key_levels
 from app.services.analysis.risk import RiskRequest, RiskPlan, calculate_risk
 from app.services.analysis.scenario import Scenario, ScenarioAnalysis, build_scenarios
 from app.services.analysis.stop import StopPlan, StopRequest, calculate_stop
-from app.services.analysis.trade_plan import TradePlan, build_trade_plan
+from app.services.analysis.trade_plan import TradePlan, apply_strategy_gate, build_trade_plan
 from app.services.analysis.snapshot import AnalysisSnapshot
 from app.services.technical.smc import analyze as smc_analyze, point_from_digits
+from app.services.strategy.evidence import build_evidence
+from app.services.strategy.mtf_context import build_mtf_context
+from app.services.strategy.regime import classify_regime
+from app.services.strategy import engine as strategy_engine
+from app.services.strategy.lifecycle import DEFAULT_STORE, LifecycleStore
 from app.services.ai.base import AIResponse
 from app.services.market_data.base import Candle, MarketDataProvider
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -239,18 +249,52 @@ def _build_stop_plan(
         return None, f"Stop not placed: {exc}"
 
 
+# One pipeline run at a time per symbol (per event loop): the strategy
+# lifecycle memory is read before and written after the plan is built.
+_symbol_locks: dict[tuple[int, str], asyncio.Lock] = {}
+
+
+def _symbol_lock(symbol: str) -> asyncio.Lock:
+    key = (id(asyncio.get_running_loop()), symbol)
+    lock = _symbol_locks.get(key)
+    if lock is None:
+        lock = _symbol_locks[key] = asyncio.Lock()
+    return lock
+
+
 async def _build_deterministic(
     symbol: str,
     provider: MarketDataProvider,
     risk_percent: float | None = None,
     count: int = 300,
+    now: datetime | None = None,
+    store: LifecycleStore | None = None,
 ) -> DeterministicContext:
-    """Run the full deterministic pipeline (no AI call)."""
+    """Run the full deterministic pipeline (no AI call).
 
+    `now` (UTC) replays the pipeline as of a past time (historical replay);
+    `store` selects the strategy lifecycle memory (default: the process-wide
+    in-memory store). Both default to live behaviour.
+    """
+    async with _symbol_lock(symbol):
+        return await _build_deterministic_locked(
+            symbol, provider, risk_percent, count, now, store or DEFAULT_STORE
+        )
+
+
+async def _build_deterministic_locked(
+    symbol: str,
+    provider: MarketDataProvider,
+    risk_percent: float | None,
+    count: int,
+    now: datetime | None,
+    store: LifecycleStore,
+) -> DeterministicContext:
     snapshot = await build_analysis_snapshot(
         provider=provider,
         symbol=symbol,
         count=count,
+        now=now,
     )
 
     context = build_multi_timeframe_context(snapshot)
@@ -270,18 +314,80 @@ async def _build_deterministic(
             f"No scenarios generated for {symbol}"
         )
 
-    selected_scenario = _select_scenario(
-        scenario_analysis=scenario_analysis,
-        bias=bias,
-    )
+    # Broker price precision (MT5 symbol digits) for every plan level, and the
+    # current spread in price units (spread_current x point) as the transaction
+    # cost the minimum-RR gate deducts. Missing data -> None (gate uses gross RR).
+    price_digits: int | None = None
+    spread_cost: float | None = None
+    info = None
+    try:
+        info = await provider.symbol_info(symbol)
+        digits = info.digits
+        if isinstance(digits, int) and not isinstance(digits, bool) and 0 <= digits <= 10:
+            price_digits = digits
+        spread_points, point = info.spread_current, info.point
+        if (
+            isinstance(spread_points, int) and not isinstance(spread_points, bool) and spread_points >= 0
+            and isinstance(point, (int, float)) and not isinstance(point, bool) and point > 0
+        ):
+            spread_cost = spread_points * point
+    except Exception:
+        info = None
+        price_digits = None
+        spread_cost = None
+
+    # Deterministic ICT/SMC read per timeframe, from that timeframe's own
+    # CLOSED candles (technical/smc.py). Chart overlays, the desk brief and the
+    # strategy engine read this; no AI is involved and no level is estimated.
+    point = point_from_digits(price_digits)
+    smc_reads = {
+        tf: smc_analyze(
+            data.evidence_candles,
+            tf,
+            current_price=levels.current_price,
+            point=point,
+        )
+        for tf, data in context.timeframes.items()
+    }
+
+    # Stage 2 intelligence: typed evidence (incl. key levels), regime per
+    # timeframe and the combined multi-timeframe context.
+    evidence = build_evidence(smc_reads, snapshot.generated_at_utc, levels=levels)
+    regimes = {tf: classify_regime(read) for tf, read in smc_reads.items()}
+    mtf = build_mtf_context(smc_reads, evidence["timeframes"], regimes)
+
+    # Stage 3: the active strategy (with hysteresis) becomes the scenario the
+    # Trade Plan is built from. Without an eligible strategy the legacy scalp
+    # selection is kept for display; its plan cannot execute (gate below).
+    candles_by_tf = {tf: data.evidence_candles for tf, data in context.timeframes.items()}
+    try:
+        selection = strategy_engine.select(
+            symbol, smc_reads, evidence, regimes, mtf, levels, levels.current_price,
+            candles_by_tf, snapshot.generated_at_utc, store,
+        )
+    except Exception:
+        # A strategy-engine failure must not break the analysis; without a
+        # validated strategy the plan can only be WAIT (gate below).
+        logger.exception("STRATEGY_ENGINE select failed for %s", symbol)
+        selection = strategy_engine.empty_selection(symbol, snapshot.generated_at_utc)
+    strategy_scenario = strategy_engine.scenario_for(selection, levels.current_price)
+    if strategy_scenario is not None:
+        scenario_analysis.strategy_scenarios = [strategy_scenario]
+        selected_scenario = strategy_scenario
+        confirmation_tf = selection.chosen["confirmation_tf"]
+    else:
+        selected_scenario = _select_scenario(
+            scenario_analysis=scenario_analysis,
+            bias=bias,
+        )
+        confirmation_tf = (
+            "M5" if selected_scenario.name.startswith("scalp_") else "M15"
+        )
 
     # Confirm against the latest CLOSED candle on the timeframe that produced
     # the setup evidence. The previous M1 fetch could use a still-forming bar
     # to confirm an M15 setup, making the entry state inconsistent with the
     # breakout classifier and candle-pattern evidence.
-    confirmation_tf = (
-        "M5" if selected_scenario.name.startswith("scalp_") else "M15"
-    )
     confirmation_data = context.timeframes.get(confirmation_tf)
     confirmation_candles = (
         confirmation_data.evidence_candles if confirmation_data is not None else []
@@ -305,15 +411,6 @@ async def _build_deterministic(
 
     stop_plan, stop_error = _build_stop_plan(confirmation, selected_scenario)
 
-    # Broker price precision (MT5 symbol digits) for every plan level.
-    price_digits: int | None = None
-    try:
-        digits = (await provider.symbol_info(symbol)).digits
-        if isinstance(digits, int) and not isinstance(digits, bool) and 0 <= digits <= 10:
-            price_digits = digits
-    except Exception:
-        price_digits = None
-
     risk_plan: RiskPlan | None = None
     risk_error: str | None = None
 
@@ -326,7 +423,7 @@ async def _build_deterministic(
             account = await provider.account_info()
 
             if account.equity > 0:
-                symbol_info = await provider.symbol_info(symbol)
+                symbol_info = info if info is not None else await provider.symbol_info(symbol)
 
                 risk_plan = calculate_risk(
                     RiskRequest(
@@ -360,7 +457,20 @@ async def _build_deterministic(
         risk_error=risk_error,
         stop_error=stop_error,
         price_digits=price_digits,
+        spread=spread_cost,
     )
+
+    # Stage 4: lifecycle + alerts, and the downgrade-only strategy gate on the
+    # plan (BUY/SELL only when the active strategy is ENTRY_VALID). Every
+    # consumer below reads this one final plan.
+    try:
+        strategy = strategy_engine.finalize(selection, trade_plan, candles_by_tf, store)
+    except Exception:
+        logger.exception("STRATEGY_ENGINE finalize failed for %s", symbol)
+        apply_strategy_gate(trade_plan, entry_valid=False, strategy_id=None, lifecycle_state=None,
+                            reason="strategy engine error")
+        strategy = {"mode": strategy_engine.MODE, "error": "strategy engine unavailable", "active": None,
+                    "lifecycle": {"state": None, "reasons": ["strategy engine error"], "entry_valid": False}}
 
     ai_context = build_ai_context(
         context=context,
@@ -369,20 +479,13 @@ async def _build_deterministic(
         scenarios=scenario_analysis,
         trade_plan=trade_plan,
     )
-
-    # Deterministic ICT/SMC read per timeframe, from that timeframe's own
-    # CLOSED candles (technical/smc.py). Chart overlays and the desk brief read
-    # this; no AI is involved and no level is estimated.
-    point = point_from_digits(price_digits)
-    ai_context["smc"] = {
-        tf: smc_analyze(
-            data.evidence_candles,
-            tf,
-            current_price=levels.current_price,
-            point=point,
-        )
-        for tf, data in context.timeframes.items()
+    ai_context["smc"] = smc_reads
+    ai_context["intelligence"] = {
+        "evidence": evidence,
+        "regimes": regimes,
+        "mtf": mtf,
     }
+    ai_context["strategy"] = strategy
 
     det = DeterministicContext(
         snapshot=snapshot,
@@ -398,8 +501,10 @@ async def _build_deterministic(
         ai_context=ai_context,
     )
 
-    # Always refresh the deterministic cache for (symbol, risk_percent, count).
-    _store_deterministic(symbol, risk_percent, count, det)
+    # Always refresh the deterministic cache for (symbol, risk_percent, count),
+    # except for historical replays (now given), which must not leak into live.
+    if now is None:
+        _store_deterministic(symbol, risk_percent, count, det)
 
     return det
 

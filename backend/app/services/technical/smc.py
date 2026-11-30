@@ -40,6 +40,19 @@ Liquidity ..... BSL = confirmed swing highs, SSL = confirmed swing lows. A pool
                 EQH/EQL: consecutive same-type swings within
                 max(eq_tolerance_atr x ATR, eq_min_points x point) - volatility
                 based, so the same rule works for XAU (3 digits) and FX (5).
+Displacement .. a CLOSED candle whose body is >= ob_displacement_body_mult x
+                the average body of the previous ob_body_window candles AND
+                >= displacement_body_ratio of its own range (body-dominant).
+                Measured strength: body/ATR and body/average-body; flags
+                whether it formed an FVG (it is the FVG's middle candle) and
+                whether it is the bar that closed a BOS/CHoCH.
+MSS ........... a CHoCH (break against the prior structure) that is ALSO
+                (1) preceded by an opposite-side liquidity sweep within
+                mss_sweep_lookback bars before the break (SSL sweep before a
+                bullish MSS, BSL sweep before a bearish one) and (2) carried by
+                a displacement candle in the break direction after that sweep
+                and up to the break bar. Every MSS is a CHoCH; most CHoCH are
+                not MSS.
 Dealing range . last confirmed swing high + last confirmed swing low;
                 equilibrium = 50 %; premium above 55 %, discount below 45 %
                 (45-55 % = equilibrium band). Price outside the range -> no
@@ -79,6 +92,12 @@ class SMCConfig:
     keep_sweeps: int = 3
     keep_equal_levels_per_side: int = 2
     keep_swings: int = 12
+    # Displacement / MSS / volatility baseline (Stage 2 intelligence)
+    displacement_body_ratio: float = 0.6
+    mss_sweep_lookback: int = 20
+    atr_baseline_window: int = 100
+    keep_displacements: int = 6
+    keep_mss: int = 4
 
 
 @dataclass
@@ -412,6 +431,97 @@ def liquidity(bars: list[Bar], swings: list[Swing], atr: list[float | None], cfg
     return {"pools": pools, "sweeps": sweeps, "equal_levels": equal}
 
 
+def detect_displacements(
+    bars: list[Bar],
+    atr: list[float | None],
+    events: list[dict[str, Any]],
+    fvgs: list[dict[str, Any]],
+    cfg: SMCConfig,
+) -> list[dict[str, Any]]:
+    fvg_middles = {z["start_index"] + 1: z["direction"] for z in fvgs}
+    breaks = {e["break_index"]: e for e in events}
+    out: list[dict[str, Any]] = []
+    for i, b in enumerate(bars):
+        history = bars[max(0, i - cfg.ob_body_window):i]
+        if len(history) < cfg.ob_body_window:
+            continue
+        body = abs(b.close - b.open)
+        rng = b.high - b.low
+        avg = sum(abs(h.close - h.open) for h in history) / len(history)
+        if body <= 0 or rng <= 0 or avg <= 0:
+            continue
+        if body < cfg.ob_displacement_body_mult * avg or body < cfg.displacement_body_ratio * rng:
+            continue
+        direction = "bullish" if b.close > b.open else "bearish"
+        brk = breaks.get(i)
+        out.append({
+            "index": i,
+            "time": iso(b.time),
+            "direction": direction,
+            "open": b.open, "close": b.close, "high": b.high, "low": b.low,
+            "body_vs_avg": round(body / avg, 2),
+            "body_ratio": round(body / rng, 2),
+            "body_atr": round(body / atr[i], 2) if atr[i] else None,
+            "created_fvg": fvg_middles.get(i) == direction,
+            "broke_structure": bool(brk and brk["direction"] == direction),
+        })
+    return out
+
+
+def detect_mss(
+    events: list[dict[str, Any]],
+    sweeps: list[dict[str, Any]],
+    displacements: list[dict[str, Any]],
+    cfg: SMCConfig,
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for ev in events:
+        if ev["kind"] != "CHoCH":
+            continue
+        j, bullish = ev["break_index"], ev["direction"] == "bullish"
+        side = "SSL" if bullish else "BSL"
+        sweep = max(
+            (sw for sw in sweeps
+             if sw["side"] == side and j - cfg.mss_sweep_lookback <= sw["sweep_index"] < j),
+            key=lambda sw: sw["sweep_index"],
+            default=None,
+        )
+        if sweep is None:
+            continue
+        disp = next(
+            (d for d in displacements
+             if d["direction"] == ev["direction"] and sweep["sweep_index"] < d["index"] <= j),
+            None,
+        )
+        if disp is None:
+            continue
+        out.append({
+            "kind": "MSS",
+            "direction": ev["direction"],
+            "level": ev["level"],
+            "swing_time": ev["swing_time"],
+            "break_index": j,
+            "break_time": ev["break_time"],
+            "break_close": ev["break_close"],
+            "sweep_side": side,
+            "sweep_level": sweep["level"],
+            "sweep_time": sweep["sweep_time"],
+            "displacement_time": disp["time"],
+            "displacement_body_atr": disp["body_atr"],
+        })
+    return out
+
+
+def _atr_baseline(atr: list[float | None], window: int) -> float | None:
+    """Median ATR over the last `window` bars: the volatility reference that a
+    current ATR is compared with (regime detection)."""
+    values = sorted(v for v in atr[-window:] if v)
+    if len(values) < max(10, window // 4):
+        return None
+    mid = len(values) // 2
+    return values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2
+
+
 def dealing_range(swings: list[Swing], price: float | None) -> dict[str, Any] | None:
     hi = next((s for s in reversed(swings) if s.type == "swing_high"), None)
     lo = next((s for s in reversed(swings) if s.type == "swing_low"), None)
@@ -467,6 +577,7 @@ def analyze(
         "unsupported": list(UNSUPPORTED),
         "swings": [], "events": [], "trend": None, "fvgs": [], "order_blocks": [],
         "liquidity": {"pools": [], "sweeps": [], "equal_levels": []}, "dealing_range": None,
+        "displacements": [], "mss": [], "atr_baseline": None,
     }
     if len(bars) < 3:
         return result
@@ -477,6 +588,8 @@ def analyze(
     obs = detect_order_blocks(bars, events, cfg)
     liq = liquidity(bars, swings, atr, cfg, point)
     price = current_price if current_price is not None else bars[-1].close
+    displacements = detect_displacements(bars, atr, events, fvgs, cfg)
+    mss = detect_mss(events, liq["sweeps"], displacements, cfg)
 
     resting = [p for p in liq["pools"] if p["state"] == "resting"]
     nearest_bsl = min((p for p in resting if p["side"] == "BSL" and p["price"] > price), key=lambda p: p["price"], default=None)
@@ -502,8 +615,12 @@ def analyze(
             ),
         },
         "dealing_range": dealing_range(swings, price),
+        "displacements": displacements[-cfg.keep_displacements:],
+        "mss": mss[-cfg.keep_mss:],
+        "atr_baseline": _atr_baseline(atr, cfg.atr_baseline_window),
         "counts": {"fvg": len(fvgs), "order_blocks": len(obs), "events": len(events),
-                   "sweeps": len(liq["sweeps"]), "swings": len(swings)},
+                   "sweeps": len(liq["sweeps"]), "swings": len(swings),
+                   "displacements": len(displacements), "mss": len(mss)},
     })
     return result
 

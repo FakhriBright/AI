@@ -22,6 +22,7 @@ from app.services.analysis.pipeline import (
 from app.services.analysis.errors import market_data_error_detail
 from app.services.chart.chat_commands import build_chat_chart_command
 from app.services.chart.overlays import build_chart_overlays
+from app.services.strategy.lifecycle import DEFAULT_STORE
 from app.services.market_data.factory import get_market_data_provider
 from app.services.market_data.base import MarketDataProvider
 
@@ -97,6 +98,8 @@ def _build_response(
             "raw": _json_safe(result.ai_response.raw),
         },
         chart_overlays=_chart_overlays(_json_safe(result.ai_context)),
+        intelligence=_json_safe((result.ai_context or {}).get("intelligence")),
+        strategy=_json_safe((result.ai_context or {}).get("strategy")),
     )
 
 
@@ -153,6 +156,19 @@ async def analyze_market(
             status_code=502,
             detail="Market analysis temporarily unavailable",
         ) from exc
+
+
+@router.get("/{symbol}/alerts")
+async def strategy_alerts(
+    symbol: str,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+):
+    """Lifecycle alerts / transitions / switches kept in memory for a symbol
+    (strategy engine, shadow mode). Read-only: no market data fetch, no AI."""
+    rate_limiter.check(request, custom_limit=60)
+    snap = DEFAULT_STORE.snapshot(symbol)
+    return {"symbol": symbol, "mode": "shadow", **_json_safe(snap)}
 
 
 def _provider_http_status(exc: Exception) -> int | None:

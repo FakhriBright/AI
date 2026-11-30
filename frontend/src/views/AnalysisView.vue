@@ -7,6 +7,7 @@ import KeyLevelsPanel from '../components/KeyLevelsPanel.vue'
 import MarketStructurePanel from '../components/MarketStructurePanel.vue'
 import MultiTimeframeGrid from '../components/MultiTimeframeGrid.vue'
 import ScenarioPanel from '../components/ScenarioPanel.vue'
+import StrategyPanel from '../components/StrategyPanel.vue'
 
 const props = defineProps({
   symbol: { type: String, default: 'XAUUSDm' },
@@ -77,6 +78,14 @@ const emit = defineEmits(['retry'])
       :market-bias="analysisData?.market_bias"
       :selected-scenario="analysisData?.selected_scenario"
       :confirmation="analysisData?.confirmation"
+    />
+
+    <!-- Adaptive strategy engine: active strategy, lifecycle, alerts (shadow mode) -->
+    <StrategyPanel
+      :strategy="analysisData?.strategy"
+      :intelligence="analysisData?.intelligence"
+      :trade-plan="analysisData?.trade_plan"
+      :symbol="symbol"
     />
 
     <!-- Key Analysis Grid -->

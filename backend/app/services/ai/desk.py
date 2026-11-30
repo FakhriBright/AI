@@ -9,8 +9,11 @@ Nothing here calls an LLM and nothing here is a trade signal:
 - patterns are only the ones detect_patterns() already produced;
 - aliases (pin_bar + hammer, engulfing + bullish_engulfing) are collapsed
   into ONE evidence item so they can never be double counted;
-- `setups` are reference levels taken from existing scenario/level fields,
-  clearly labelled as NOT an engine-confirmed trade plan.
+- `plan` is the deterministic Trade Plan copied verbatim: the ONLY source of
+  entry, stop, target, RR, status and action for the AI. Nothing here
+  computes, replaces or re-targets a level;
+- `scenario_references` are the engine scenarios as CONDITIONS (trigger and
+  invalidation exactly as the scenario engine produced them), never orders.
 """
 from __future__ import annotations
 
@@ -31,17 +34,8 @@ _CONVICTION_RANK = {"high": 3, "medium": 2, "low": 1}
 
 STRUCT_TFS = ("D1", "H4", "H1", "M15", "M5")
 MAX_READS = 5
-MAX_SETUPS = 3
+MAX_REFERENCES = 3
 
-# --- setup validator thresholds (multiples of the working ATR) -------------
-MIN_STOP_ATR = 0.75     # tighter than this = noise/spread will take it out
-MAX_STOP_ATR = 3.0      # wider than this = risk too large for a clean setup
-STOP_BUFFER_ATR = 0.25  # buffer beyond a structure level used as stop
-FALLBACK_STOP_ATR = 1.0 # ATR stop when no structure level is far enough
-TARGET_MIN_ATR = 1.0    # a target closer than this is not worth the trade
-TARGET_MAX_ATR = 5.0    # a target further than this is unrealistic intraday
-RR_SUSPICIOUS = 5.0     # RR above this almost always means a too-tight stop
-ENTRY_FAR_ATR = 2.0     # pending entry further than this from price
 # --- pattern relevance to the CURRENT price (multiples of working ATR) -----
 REL_NEAR_ATR = 1.0
 REL_OK_ATR = 2.5
@@ -506,13 +500,15 @@ def _route(read: dict[str, Any]) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------
-# entry gate and conditional setups
+# entry gate, deterministic plan view and scenario references
 # --------------------------------------------------------------------------
 
 _STATUS_BLOCKERS = {
     "waiting": "Belum ada trigger yang terkonfirmasi (trade plan status: waiting).",
     "confirmed_needs_stop": "Trigger terkonfirmasi tetapi stop belum valid.",
     "confirmed_needs_risk": "Trigger terkonfirmasi tetapi risk settings belum diisi.",
+    "rr_below_minimum": "Level lengkap tetapi RR (setelah spread) di bawah minimum; tidak ada setup yang bisa dieksekusi.",
+    "strategy_not_confirmed": "Plan lengkap tetapi lifecycle strategi aktif belum ENTRY_VALID; tidak ada setup yang bisa dieksekusi.",
 }
 
 
@@ -521,7 +517,7 @@ def _scenario_items(ai_context: dict[str, Any]) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     if isinstance(sc.get("scenarios"), list):
         items += [dict(s) for s in sc["scenarios"] if isinstance(s, dict)]
-    for key in ("intraday_scenarios", "scalp_scenarios"):
+    for key in ("intraday_scenarios", "scalp_scenarios", "strategy_scenarios"):
         for s in sc.get(key) or []:
             if isinstance(s, dict):
                 items.append({**s, "mode": key.split("_")[0]})
@@ -531,9 +527,14 @@ def _scenario_items(ai_context: dict[str, Any]) -> list[dict[str, Any]]:
 def build_entry_gate(ai_context: dict[str, Any]) -> dict[str, Any]:
     plan = _as_dict(ai_context.get("trade_plan"))
     status = plan.get("status")
+    # The Trade Plan's own action is authoritative (min-RR gate and strategy
+    # lifecycle gate included); the gate never re-derives it. Missing position
+    # sizing (confirmed_needs_risk) does not hide an executable plan: the chart,
+    # panel and AI must show the same BUY/SELL; sizing is reported as a note.
     can_enter = (
-        status == "ready_for_manual_review"
+        plan.get("action") in ("BUY", "SELL")
         and plan.get("entry_price") is not None
+        and plan.get("stop_price") is not None
     )
 
     blockers: list[str] = []
@@ -552,9 +553,11 @@ def build_entry_gate(ai_context: dict[str, Any]) -> dict[str, Any]:
                 if len(blockers) >= 3:
                     break
 
+    notes = [_STATUS_BLOCKERS["confirmed_needs_risk"]] if can_enter and status == "confirmed_needs_risk" else []
     conflicts = list(_as_dict(ai_context.get("market_bias")).get("conflicts") or [])
     return {
         "can_enter_now": bool(can_enter),
+        **({"notes": notes} if notes else {}),
         "plan_status": status,
         "blockers": blockers[:3],
         "tf_conflicts": conflicts[:2],
@@ -578,309 +581,168 @@ def _pattern_side(
     return pro[:3], con[:3]
 
 
-def _work_atr(ai_context: dict[str, Any], sc: dict[str, Any]) -> float | None:
-    """Scale used for all validator thresholds: the scenario ATR, else M15/M5."""
-    atr = _num(sc.get("atr_reference"))
-    if atr:
-        return atr
-    mtf = _as_dict(ai_context.get("multi_timeframe"))
-    for tf in ("M15", "M5"):
-        atr = _num(_as_dict(mtf.get(tf)).get("atr14"))
-        if atr:
-            return atr
-    return None
-
-
-def check_view(
-    direction: str, view: dict[str, Any], atr: float | None
-) -> list[str]:
-    """Independently re-derive a finished view from the numbers the LLM sees.
-
-    Guards against any future bug where risk/reward/RR/ATR distance disagree
-    with entry/stop/target. Returns a list of problems (empty = consistent).
-    """
-    problems: list[str] = []
-    entry, stop, target = view.get("entry"), view.get("stop"), view.get("target")
-    if entry is None or stop is None:
-        return problems
-
-    bearish = direction == "bearish"
-    if (bearish and stop <= entry) or (not bearish and stop >= entry):
-        problems.append("stop_di_sisi_salah")
-    risk = abs(entry - stop)
-    if view.get("risk") is not None and abs(view["risk"] - risk) > 0.01 + 0.005 * risk:
-        problems.append("risk_tidak_cocok")
-    if atr and view.get("stop_atr") is not None and abs(view["stop_atr"] - risk / atr) > 0.03:
-        problems.append("stop_atr_tidak_cocok")
-    if target is not None:
-        reward = (entry - target) if bearish else (target - entry)
-        if reward <= 0:
-            problems.append("target_di_sisi_salah")
-        elif risk > 0 and view.get("rr") is not None:
-            rr = reward / risk
-            if abs(view["rr"] - rr) > 0.02 + 0.01 * rr:
-                problems.append("rr_tidak_cocok")
-    return problems
-
-
-# Flags that make a setup unusable as presented (not just "be careful").
-_HARD_FLAGS = (
-    "stop_terlalu_lebar",
-    "target_terlalu_jauh",
-    "target_terlalu_dekat",
-    "rr_di_bawah_1",
-    "tidak_ada_target_layak",
-    "atr_tidak_tersedia",
+PLAN_FIELDS = (
+    "scenario_name", "direction", "status", "action",
+    "entry_price", "stop_price", "target_price",
+    "rr_ratio", "rr_net", "minimum_rr", "spread_cost",
+    "confirmation_type", "trigger_price", "invalidation_price",
 )
 
 
-def _order_type(
-    direction: str, entry: float, price: float | None, atr: float | None
-) -> str | None:
-    """buy_limit / buy_stop / sell_limit / sell_stop / market (geometry only)."""
-    if price is None:
-        return None
-    if abs(entry - price) <= 0.1 * (atr or 0.0):
-        return "market"
-    if direction == "bullish":
-        return "buy_limit" if entry < price else "buy_stop"
-    return "sell_limit" if entry > price else "sell_stop"
+def build_plan_view(ai_context: dict[str, Any]) -> dict[str, Any]:
+    """The deterministic Trade Plan, verbatim (analysis/trade_plan.py).
 
-
-def _plan_view(
-    direction: str,
-    entry: float,
-    stop: float,
-    target: float | None,
-    atr: float | None,
-    levels: dict[str, Any],
-    price: float | None,
-    check_entry_far: bool = False,
-) -> dict[str, Any]:
-    """Validate one entry/stop/target view and recompute RR (backend, not LLM).
-
-    A stop that is too tight is REPLACED by a structure/ATR based stop, and
-    the original is kept as raw_stop. The verdict is ok / warn / reject.
+    The ONLY source of entry, stop, target, RR, status and action for the AI.
+    Nothing is computed, replaced, re-targeted or rounded here (the engine
+    already rounded prices to broker digits and applied the minimum-RR gate).
     """
-    flags: list[str] = []
-    bearish = direction == "bearish"
-    view: dict[str, Any] = {"entry": _r(entry)}
-
-    if (bearish and stop <= entry) or (not bearish and stop >= entry):
-        view["note"] = "harga sudah melewati stop; setup tidak valid untuk entry di sini"
-        view["verdict"] = "reject"
-        return view
-
-    risk = abs(stop - entry)
-    src = "scenario"
-
-    if atr:
-        stop_atr = risk / atr
-        if stop_atr < MIN_STOP_ATR:
-            raw = stop
-            far_enough = entry + MIN_STOP_ATR * atr if bearish else entry - MIN_STOP_ATR * atr
-            side = "resistances" if bearish else "supports"
-            pool = [_num(_as_dict(l).get("price")) for l in levels.get(side) or []]
-            pool = [
-                p for p in pool
-                if p is not None and (p >= far_enough if bearish else p <= far_enough)
-            ]
-            struct_stop = None
-            if pool:
-                base = min(pool) if bearish else max(pool)
-                struct_stop = (
-                    base + STOP_BUFFER_ATR * atr if bearish else base - STOP_BUFFER_ATR * atr
-                )
-            if struct_stop is not None and abs(struct_stop - entry) <= MAX_STOP_ATR * atr:
-                stop = struct_stop
-                src = "struktur+buffer"
-            else:
-                stop = entry + FALLBACK_STOP_ATR * atr if bearish else entry - FALLBACK_STOP_ATR * atr
-                src = "atr"
-            risk = abs(stop - entry)
-            view["raw_stop"] = _r(raw)
-            # Information, NOT a warning about the final plan: the original
-            # stop was replaced. The final stop is described by stop_atr.
-            how = (
-                "level struktur + buffer"
-                if src == "struktur+buffer"
-                else "1 ATR (level struktur terlalu jauh)"
-                if struct_stop is not None
-                else "1 ATR (tidak ada level struktur)"
-            )
-            view["stop_note"] = (
-                f"SL scenario awal hanya {stop_atr:.2f} ATR (terlalu rapat) sehingga "
-                f"diganti dengan {how}; SL final {abs(stop - entry) / atr:.2f} ATR"
-            )
-        final_atr = risk / atr
-        if final_atr > MAX_STOP_ATR:
-            flags.append(f"stop_terlalu_lebar({final_atr:.1f}ATR)")
-        view["stop_atr"] = _r(final_atr, 2)
-        if check_entry_far and price is not None:
-            gap = abs(entry - price) / atr
-            if gap > ENTRY_FAR_ATR:
-                flags.append(f"entry_jauh_dari_harga({gap:.1f}ATR)")
-    else:
-        flags.append("atr_tidak_tersedia")
-
-    view["stop"] = _r(stop)
-    view["risk"] = _r(risk)
-    view["stop_src"] = src
-
-    if target is None:
-        flags.append("tidak_ada_target_layak")
-        view["verdict"] = "reject"
-        view["flags"] = flags
-        return view
-
-    reward = (entry - target) if bearish else (target - entry)
-    if reward <= 0:
-        view["note"] = "harga sudah melewati target"
-        view["verdict"] = "reject"
-        view["flags"] = flags
-        return view
-
-    rr = reward / risk
-    view["target"] = _r(target)
-    view["reward"] = _r(reward)
-    view["rr"] = _r(rr, 2)
-    if atr and reward / atr < TARGET_MIN_ATR:
-        flags.append(f"target_terlalu_dekat({reward / atr:.2f}ATR)")
-    if atr and reward / atr > TARGET_MAX_ATR:
-        flags.append(f"target_terlalu_jauh({reward / atr:.1f}ATR)")
-    if rr < 1:
-        flags.append("rr_di_bawah_1")
-    if rr > RR_SUSPICIOUS:
-        flags.append("rr_tidak_wajar_tinggi")
-
-    problems = check_view(direction, view, atr)
-    if problems:
-        flags.append("validator_inkonsisten(" + ",".join(problems) + ")")
-
-    hard = bool(problems) or any(f.startswith(_HARD_FLAGS) for f in flags)
-    view["verdict"] = "reject" if hard else "warn" if flags else "ok"
-    if flags:
-        view["flags"] = flags
+    plan = _as_dict(ai_context.get("trade_plan"))
+    view: dict[str, Any] = {key: plan.get(key) for key in PLAN_FIELDS}
+    view["executable"] = plan.get("action") in ("BUY", "SELL")
+    view["missing"] = [
+        label
+        for key, label in (
+            ("entry_price", "entry"),
+            ("stop_price", "stop loss"),
+            ("target_price", "take profit"),
+            ("rr_ratio", "risk/reward"),
+        )
+        if plan.get(key) is None
+    ]
+    warnings = list(plan.get("warnings") or [])
+    if warnings:
+        view["warnings"] = warnings[-3:]
     return view
 
 
-def build_setups(
+def _evidence_label(eid: Any) -> str:
+    """'M15:FVG:bullish:2026-11-27T08:30:00+00:00' -> 'M15 FVG bullish 27 08:30'."""
+    parts = str(eid).split(":", 3)
+    if len(parts) < 4:
+        return str(eid)
+    tf, kind, side, when = parts
+    stamp = when[8:10] + " " + when[11:16] if len(when) >= 16 and when[4] == "-" else when[:16]
+    return f"{tf} {kind} {side} {stamp}".strip()
+
+
+def build_strategy_view(ai_context: dict[str, Any]) -> dict[str, Any]:
+    """The strategy engine's output for the AI, verbatim and compact
+    (services/strategy). No strategy is chosen, scored or re-ranked here."""
+    strat = _as_dict(ai_context.get("strategy"))
+    intel = _as_dict(ai_context.get("intelligence"))
+    mtf = _as_dict(intel.get("mtf"))
+    if not strat:
+        return {"available": False}
+    active = _as_dict(strat.get("active"))
+    life = _as_dict(strat.get("lifecycle"))
+    regimes = _as_dict(intel.get("regimes"))
+    kz = next((it for it in _as_dict(intel.get("evidence")).get("items") or []
+               if _as_dict(it).get("type") == "KILL_ZONE"), None)
+    zone = _as_dict(active.get("zone"))
+    digits = _plan_digits(ai_context)
+    view: dict[str, Any] = {
+        "active": {
+            "name": active.get("name"), "dir": active.get("direction"), "tf": active.get("timeframe"),
+            "zone": [_engine_price(zone.get("low"), digits), _engine_price(zone.get("high"), digits)],
+            "invalidation": _engine_price(active.get("invalidation_price"), digits), "score": active.get("score"),
+            "regime": active.get("regime"),
+            "for": [_evidence_label(e) for e in (active.get("evidence_for") or [])[:3]],
+            "against": [_evidence_label(e) for e in (active.get("evidence_against") or [])[:2]],
+        } if active else None,
+        "state": life.get("state"),
+        "why": (life.get("reasons") or [])[:2],
+        "entry_valid": bool(life.get("entry_valid")),
+        "regimes": {tf: _as_dict(regimes.get(tf)).get("regime") for tf in ("H4", "H1", "M15", "M5") if tf in regimes},
+        "mtf": {"alignment": mtf.get("alignment"), "htf": mtf.get("htf_bias"),
+                "conflicts": (mtf.get("conflicts") or [])[:1]},
+        "kill_zone": {"status": _as_dict(kz).get("status"),
+                      "active": _as_dict(_as_dict(kz).get("detail")).get("active")} if kz else None,
+        "alternatives": [
+            f"{c.get('name')} {c.get('direction')} {c.get('timeframe')} {c.get('score')}"
+            + ("" if c.get("eligible") else " (blocked)")
+            for c in strat.get("candidates") or []
+            if _as_dict(c).get("key") != active.get("key")
+        ][:2],
+        "unsupported": [u.get("id") for u in strat.get("unsupported") or []],
+    }
+    if strat.get("switch"):
+        view["switch"] = {k: strat["switch"].get(k) for k in ("reason",)}
+    return view
+
+
+def _plan_digits(ai_context: dict[str, Any]) -> int | None:
+    digits = _as_dict(ai_context.get("trade_plan")).get("price_digits")
+    return digits if isinstance(digits, int) and not isinstance(digits, bool) else None
+
+
+def _engine_price(value: Any, digits: int | None) -> float | None:
+    """An engine price for display: broker-digit rounding only, never moved."""
+    number = _num(value)
+    if number is None:
+        return None
+    return round(number, digits) if digits is not None else number
+
+
+def build_scenario_references(
     ai_context: dict[str, Any],
     reads: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Conditional setups from existing scenario + key level fields only.
+    """Engine scenarios as CONDITIONS only.
 
-    Every number the LLM may quote is computed and VALIDATED here:
-    - ref : entering at entry_ref (pending order at the trigger level)
-    - now : entering at the current market price
-    Stops that are too tight are replaced (structure/ATR based); targets that
-    are too close are flagged; RR is always recomputed by the backend.
+    Trigger and invalidation references are exactly what the scenario engine
+    produced (display-rounded to broker digits). No entry, stop, target or RR
+    is derived here - those exist only in `plan`. A reference is never an
+    order instruction (`place_order_now` is always False).
     """
-    levels = _as_dict(ai_context.get("key_levels"))
-    price = _num(levels.get("current_price"))
-    if price is None:
-        price = _num(_as_dict(ai_context.get("scenarios")).get("current_price"))
+    digits = _plan_digits(ai_context)
+    plan_scenario = _as_dict(ai_context.get("trade_plan")).get("scenario_name")
     out: list[dict[str, Any]] = []
-
     for sc in _scenario_items(ai_context):
         direction = sc.get("direction")
-        entry = _num(sc.get("trigger_reference"))
-        stop = _num(sc.get("invalidation_reference"))
-        if direction not in ("bullish", "bearish") or entry is None or stop is None:
+        if direction not in ("bullish", "bearish"):
             continue
-        risk = abs(entry - stop)
-        if risk <= 0:
-            continue
-        if direction == "bearish" and stop <= entry:
-            continue
-        if direction == "bullish" and stop >= entry:
-            continue
-
-        atr = _work_atr(ai_context, sc)
-        # A target closer than half the risk (or one ATR) is noise: skip it.
-        min_gap = max(0.5 * risk, TARGET_MIN_ATR * atr if atr else 0.0)
-
-        target: float | None = None
-        if direction == "bearish":
-            pool = [_num(_as_dict(l).get("price")) for l in levels.get("supports") or []]
-            pool = [p for p in pool if p is not None and p <= entry - min_gap]
-            target = max(pool) if pool else None
-        else:
-            pool = [_num(_as_dict(l).get("price")) for l in levels.get("resistances") or []]
-            pool = [p for p in pool if p is not None and p >= entry + min_gap]
-            target = min(pool) if pool else None
-
-        mode = sc.get("mode") or "intraday"
-        setup: dict[str, Any] = {
+        trigger = _engine_price(sc.get("trigger_reference"), digits)
+        invalidation = _engine_price(sc.get("invalidation_reference"), digits)
+        ref: dict[str, Any] = {
             "scenario": sc.get("name"),
-            "mode": mode,
-            "atr": _r(atr, 2),
-            "atr_basis": "H1/M15" if mode == "intraday" else "M5/M15",
+            "mode": sc.get("mode") or "intraday",
             "dir": direction,
             "conviction": sc.get("conviction"),
+            "is_trade_plan_scenario": sc.get("name") == plan_scenario,
             "confirmed": bool(sc.get("trigger_confirmed")),
+            "breakout_status": sc.get("breakout_status"),
+            "trigger_reference": trigger,
+            "invalidation_reference": invalidation,
             "trigger_dist_atr": _r(sc.get("trigger_distance_atr"), 2),
             "confirm_rule": (
-                f"candle close di bawah {_r(entry)}"
+                "engine belum memberi level trigger"
+                if trigger is None
+                else f"harga naik menyentuh {trigger} lalu candle close kembali di bawahnya"
+                if direction == "bearish" and sc.get("confirmation_mode") == "rejection"
+                else f"candle close di bawah {trigger}"
                 if direction == "bearish"
-                else f"harga menyentuh/menembus {_r(entry)} lalu candle close kembali di atasnya"
-            ),
-            "ref": _plan_view(direction, entry, stop, target, atr, levels, price, True),
-        }
-        order = _order_type(direction, entry, price, atr)
-        if order:
-            # Geometry only: this describes the order type IF the trigger level
-            # were submitted now. It is not permission to place an order.
-            setup["ref"]["order"] = order
-        if price is not None:
-            setup["now"] = _plan_view(direction, price, stop, target, atr, levels, price)
-            setup["now"]["order"] = "market"
-
-        # Keep execution semantics explicit so the LLM cannot conflate a
-        # conditional trigger reference with a market entry after confirmation.
-        # A confirmation is a state change; it does not retroactively turn the
-        # reference-level order into the correct live order.
-        setup["execution"] = {
-            "status": (
-                "confirmed_reassess_plan"
-                if bool(sc.get("trigger_confirmed"))
-                else "wait_for_confirmation"
+                else f"harga menyentuh/menembus {trigger} lalu candle close kembali di atasnya"
             ),
             "place_order_now": False,
-            "reference_order_type": order,
-            "rule": setup["confirm_rule"],
-            "after_confirmation": (
-                "Reassess the current price and a fresh validated trade plan; "
-                "do not automatically place the reference-level order."
-            ),
         }
-
-        # The engine's own trigger distance must agree with price/ATR here.
-        engine_dist = _num(sc.get("trigger_distance_atr"))
-        if price is not None and atr and engine_dist is not None:
-            mine = abs(price - entry) / atr
-            if abs(mine - engine_dist) > max(0.05, 0.25 * engine_dist):
-                setup["checks"] = [
-                    f"jarak_trigger_tidak_konsisten(engine {engine_dist:.2f} vs hitung {mine:.2f} ATR)"
-                ]
-
+        if invalidation is None:
+            ref["invalidation_note"] = "engine belum memberi level invalidasi"
         pro, con = _pattern_side(reads, direction)
         if pro:
-            setup["patterns_for"] = pro
+            ref["patterns_for"] = pro
         if con:
-            setup["patterns_against"] = con
-        out.append(setup)
+            ref["patterns_against"] = con
+        out.append(ref)
 
-    verdict_rank = {"ok": 0, "warn": 1, "reject": 2}
     out.sort(
-        key=lambda s: (
-            not s["confirmed"],
-            verdict_rank.get(_as_dict(s.get("now") or s["ref"]).get("verdict"), 2),
-            -_CONVICTION_RANK.get(s.get("conviction"), 0),
-            s["trigger_dist_atr"] if s["trigger_dist_atr"] is not None else 99,
+        key=lambda r: (
+            not r["is_trade_plan_scenario"],
+            not r["confirmed"],
+            -_CONVICTION_RANK.get(r.get("conviction"), 0),
+            r["trigger_dist_atr"] if r["trigger_dist_atr"] is not None else 99,
         )
     )
-    return out[:MAX_SETUPS]
+    return out[:MAX_REFERENCES]
 
 
 # --------------------------------------------------------------------------
@@ -1147,11 +1009,13 @@ def build_desk_brief(ai_context: dict[str, Any]) -> dict[str, Any]:
         "structure": structure,
         "ict": ict,
         "entry_gate": build_entry_gate(ai_context),
-        "setups": build_setups(ai_context, reads),
-        "setups_note": (
-            "Referensi dari level/scenario engine, BUKAN trade plan terkonfirmasi. "
-            "ref = entry di level trigger (pending); now = entry di harga sekarang. "
-            "Semua angka sudah divalidasi backend (stop/target/RR)."
+        "plan": build_plan_view(ai_context),
+        "strategy": build_strategy_view(ai_context),
+        "scenario_references": build_scenario_references(ai_context, reads),
+        "plan_note": (
+            "Entry/SL/TP/RR/action HANYA dari `plan` (Trade Plan deterministik). "
+            "`scenario_references` hanya syarat (trigger & invalidasi engine), bukan entry/SL/TP. "
+            "Jika plan.executable false, tidak ada setup yang bisa dieksekusi."
         ),
         "unavailable": ["fundamental/news"],
         "candle_evidence_policy": {
@@ -1283,6 +1147,8 @@ _PLAN_KEYS = (
     "stop_price",
     "target_price",
     "rr_ratio",
+    "rr_net",
+    "minimum_rr",
     "risk_percent",
     "risk_amount",
     "volume",
@@ -1341,8 +1207,11 @@ def _cut_desk(ctx: dict[str, Any]) -> None:
             for pat in block.get("patterns", []):
                 pat.pop("engine_confirmation", None)
                 pat.pop("why", None)
-    if isinstance(desk.get("setups"), list):
-        desk["setups"] = desk["setups"][:2]
+    if isinstance(desk.get("scenario_references"), list):
+        desk["scenario_references"] = desk["scenario_references"][:2]
+    strategy = desk.get("strategy")
+    if isinstance(strategy, dict):
+        strategy.pop("alternatives", None)
 
 
 def _slim_mtf_indicators(ctx: dict[str, Any]) -> None:
@@ -1420,4 +1289,12 @@ def build_analysis_llm_context(ai_context: dict[str, Any]) -> dict[str, Any]:
         "key_levels": slim_levels(ai_context.get("key_levels") or {}, 4),
         "scenarios": slim_scenarios(ai_context),
     }
+    # The one-shot analysis needs the active strategy and its lifecycle; the
+    # ranked alternatives / static catalog / duplicate kill zone / regimes
+    # (already in multi_timeframe) are chat detail.
+    strategy = ctx["desk"].get("strategy")
+    if isinstance(strategy, dict):
+        for key in ("alternatives", "unsupported", "kill_zone", "regimes"):
+            strategy.pop(key, None)
+        strategy["why"] = (strategy.get("why") or [])[:1]
     return ctx

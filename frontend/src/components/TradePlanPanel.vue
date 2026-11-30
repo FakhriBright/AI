@@ -38,7 +38,9 @@ const STATUS_VIEW = {
   confirmed_needs_stop: { label: 'SETUP FORMING', cls: 'badge-info', note: 'Trigger confirmed, but no valid stop yet.' },
   confirmed_needs_risk: { label: 'SETUP FORMING', cls: 'badge-info', note: 'Trigger confirmed; entry/stop/target from the engine, but position size needs risk settings / account data.' },
   confirmed_needs_target: { label: 'SETUP FORMING', cls: 'badge-info', note: 'Trigger confirmed, but no valid target / RR.' },
+  rr_below_minimum: { label: 'RR BELOW MINIMUM', cls: 'badge-warning', note: 'Levels are complete, but reward/risk after spread is below the minimum. Not executable.' },
   ready_for_manual_review: { label: 'CONFIRMED', cls: 'badge-bullish', note: 'Ready for manual review. Execution stays manual.' },
+  strategy_not_confirmed: { label: 'STRATEGY NOT CONFIRMED', cls: 'badge-warning', note: 'Plan levels are complete, but the active strategy lifecycle is not ENTRY_VALID. Not executable.' },
 }
 
 const statusView = computed(() => {
@@ -50,7 +52,8 @@ const statusView = computed(() => {
 const bias = computed(() => props.marketBias?.overall || plan.value.market_bias || 'neutral')
 const direction = computed(() => plan.value.direction || null)
 // Engine decision (analysis/trade_plan.py): BUY / SELL only with confirmation,
-// a valid stop and a valid target; otherwise WAIT. Never derived here.
+// valid stop/target, correct geometry and RR >= minimum; otherwise WAIT.
+// Never derived here.
 const action = computed(() => plan.value.action || (plan.value.status ? 'WAIT' : null))
 const ACTION_CLS = { BUY: 'badge-bullish', SELL: 'badge-bearish', WAIT: 'badge-warning' }
 
@@ -64,7 +67,12 @@ const values = computed(() => [
   { label: 'Take Profit', value: price(plan.value.target_price ?? plan.value.take_profit), cls: 'text-green' },
   {
     label: 'Risk / Reward',
-    value: plan.value.rr_ratio !== null && plan.value.rr_ratio !== undefined ? `1:${Number(plan.value.rr_ratio).toFixed(2)}` : null,
+    // Engine values only (rounded down by the engine); net = after spread.
+    value: plan.value.rr_ratio !== null && plan.value.rr_ratio !== undefined
+      ? `1:${Number(plan.value.rr_ratio).toFixed(2)}`
+        + (plan.value.rr_net != null ? ` (net 1:${Number(plan.value.rr_net).toFixed(2)})` : '')
+        + (plan.value.minimum_rr != null ? ` · min 1:${Number(plan.value.minimum_rr).toFixed(2)}` : '')
+      : null,
     cls: 'text-green',
   },
 ])
@@ -104,6 +112,13 @@ const blockers = computed(() => {
   return waiting?.meta?.blockers || []
 })
 
+// Strategy engine fields copied onto the plan (services/strategy); display only.
+const LIFECYCLE_CLS = {
+  ENTRY_VALID: 'badge-bullish', WAITING_CONFIRMATION: 'badge-info', IN_ZONE: 'badge-info',
+  APPROACHING: 'badge-warning', WATCH: 'badge-neutral', INVALIDATED: 'badge-bearish', EXPIRED: 'badge-neutral',
+}
+const lifecycle = computed(() => plan.value.lifecycle_state || null)
+
 const reasoning = computed(() => {
   const items = [...(plan.value.reasons || []), ...(plan.value.warnings || []), ...(plan.value.conflicts || [])]
   return [...new Set(items.map((x) => String(x)))]
@@ -116,7 +131,8 @@ const reasoning = computed(() => {
       <span class="card-title">TRADE PLAN</span>
       <span class="tp-head-right">
         <span v-if="plan.scenario_name" class="text-xs text-muted">{{ humanize(plan.scenario_name) }}</span>
-        <span v-if="action" class="badge" :class="ACTION_CLS[action] || 'badge-neutral'" title="Engine decision: BUY/SELL only with confirmation, valid stop and valid target">{{ action }}</span>
+        <span v-if="lifecycle" class="badge" :class="LIFECYCLE_CLS[lifecycle] || 'badge-neutral'" title="Lifecycle of the active strategy (engine). Only ENTRY_VALID with BUY/SELL is an entry.">{{ humanize(lifecycle) }}</span>
+        <span v-if="action" class="badge" :class="ACTION_CLS[action] || 'badge-neutral'" title="Engine decision: BUY/SELL only with confirmation, valid stop, valid target and RR (after spread) at or above the configured minimum">{{ action }}</span>
         <span class="badge" :class="statusView.cls">{{ statusView.label }}</span>
       </span>
     </div>

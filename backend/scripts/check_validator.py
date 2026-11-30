@@ -1,11 +1,13 @@
-"""Run the setup validator on known cases and print PASS/FAIL.
+"""Run the AI-desk / grounding checks on known cases and print PASS/FAIL.
 
 Works inside the container (unlike unit tests, which are not copied there):
 
     docker exec ai-backend-1 python scripts/check_validator.py
 
-It exercises the real code paths (not just constant names) and exits with
-status 1 if any check fails.
+It exercises the real code paths and exits with status 1 if any check fails.
+The AI desk must not compute levels: entry/SL/TP/RR/action come only from the
+deterministic Trade Plan (desk.plan); scenario references carry the engine's
+trigger/invalidation only.
 """
 import os
 import sys
@@ -13,17 +15,15 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.services.ai.answer_audit import audit_answer  # noqa: E402
-from app.services.ai.desk import build_setups, check_view  # noqa: E402
+from app.services.ai import desk  # noqa: E402
+from app.services.ai.desk import build_desk_brief, build_plan_view  # noqa: E402
 
 
-def _ctx(price, supports, resistances, scenario):
+def _ctx(price, plan, scenario):
     return {
-        "key_levels": {
-            "current_price": price,
-            "supports": [{"price": p} for p in supports],
-            "resistances": [{"price": p} for p in resistances],
-        },
+        "key_levels": {"current_price": price, "supports": [], "resistances": []},
         "scenarios": {"current_price": price, "intraday_scenarios": [scenario]},
+        "trade_plan": plan,
     }
 
 
@@ -33,48 +33,40 @@ def run_checks() -> list[tuple[str, bool, str]]:
     def check(name: str, ok: bool, detail: str = "") -> None:
         out.append((name, bool(ok), detail))
 
-    # 1. the "20R" case: SL only 0.434 from price must not survive
     bear = {
         "name": "bearish_continuation", "direction": "bearish",
         "trigger_reference": 4131.238, "invalidation_reference": 4134.379,
         "atr_reference": 2.0, "trigger_confirmed": False,
     }
-    s = build_setups(_ctx(4133.945, [4131.238, 4125.104], [4134.379, 4138.864], bear))[0]
-    now = s["now"]
-    check("tight SL replaced", now.get("raw_stop") == 4134.379 and now["stop"] != 4134.379,
-          f"stop={now.get('stop')} src={now.get('stop_src')}")
-    check("RR not inflated", now.get("rr", 99) < 5, f"rr={now.get('rr')}")
-    check("replacement is info, not a warning",
-          not any("terlalu_rapat" in f for f in now.get("flags", [])) and "stop_note" in now)
+    wait_plan = {"scenario_name": "bearish_continuation", "direction": "bearish", "status": "rr_below_minimum",
+                 "action": "WAIT", "entry_price": 4131.0, "stop_price": 4134.379, "target_price": 4125.104,
+                 "rr_ratio": 1.74, "minimum_rr": 2.0, "price_digits": 3}
 
-    # 2. a replacement stop must never be absurdly far; 12 ATR target rejected
-    bull = {
-        "name": "bullish_reversal", "direction": "bullish",
-        "trigger_reference": 4194.878, "invalidation_reference": 4194.3,
-        "atr_reference": 2.0, "trigger_confirmed": False,
-    }
-    s2 = build_setups(_ctx(4195.669, [4194.878, 4173.9], [4219.41], bull))[0]
-    check("replacement stop <= 3 ATR", s2["now"]["stop_atr"] <= 3.0, f"{s2['now']['stop_atr']} ATR")
-    check("unrealistic target => reject", s2["now"]["verdict"] == "reject", s2["now"]["verdict"])
+    # 1. the desk copies the Trade Plan; it never replaces the stop or re-targets
+    brief = build_desk_brief(_ctx(4133.945, wait_plan, bear))
+    plan = brief["plan"]
+    check("desk plan == trade plan levels",
+          (plan["entry_price"], plan["stop_price"], plan["target_price"], plan["rr_ratio"])
+          == (4131.0, 4134.379, 4125.104, 1.74), str(plan))
+    check("WAIT plan is not executable", plan["executable"] is False and plan["action"] == "WAIT")
+    check("no desk-computed setup views", "setups" not in brief and '"raw_stop"' not in desk.dumps(brief))
 
-    # 3. final self-check catches inconsistent numbers
-    bad = {"entry": 100.0, "stop": 104.0, "target": 95.0, "risk": 4.0,
-           "reward": 5.0, "rr": 9.9, "stop_atr": 2.0}
-    check("check_view detects wrong RR", "rr_tidak_cocok" in check_view("bearish", bad, 2.0))
-    wrong_side = {"entry": 100.0, "stop": 98.0}
-    check("check_view detects stop on wrong side",
-          "stop_di_sisi_salah" in check_view("bearish", wrong_side, 2.0))
+    # 2. scenario references are engine values (no entry/SL/TP/RR fields)
+    ref = brief["scenario_references"][0]
+    check("reference keeps the engine trigger/invalidation",
+          (ref["trigger_reference"], ref["invalidation_reference"]) == (4131.238, 4134.379), str(ref))
+    check("reference has no levels of its own",
+          not ({"entry", "stop", "target", "rr"} & set(ref)) and ref["place_order_now"] is False, str(ref))
 
-    # 4. engine trigger distance vs price/ATR (user's real numbers, ATR~14)
-    sc = {**bear, "trigger_reference": 4191.673, "invalidation_reference": 4211.0,
-          "atr_reference": 14.0, "trigger_distance_atr": 0.02}
-    ok_case = build_setups(_ctx(4191.952, [4176.9], [4211.0], sc))[0]
-    check("consistent trigger distance not flagged", "checks" not in ok_case)
-    sc_bad = {**sc, "trigger_distance_atr": 0.30}
-    bad_case = build_setups(_ctx(4191.952, [4176.9], [4211.0], sc_bad))[0]
-    check("inconsistent trigger distance flagged", "checks" in bad_case)
+    # 3. the calculator is gone (nothing left that could re-derive a stop)
+    gone = [n for n in ("build_setups", "_plan_view", "check_view", "MIN_STOP_ATR", "FALLBACK_STOP_ATR")
+            if hasattr(desk, n)]
+    check("stop/target calculator removed from the desk", not gone, str(gone))
+    check("executable only with an engine BUY/SELL action",
+          build_plan_view({"trade_plan": {**wait_plan, "action": "SELL", "status": "ready_for_manual_review"}})["executable"] is True
+          and build_plan_view({"trade_plan": {k: v for k, v in wait_plan.items() if k != "action"}})["executable"] is False)
 
-    # 5. answer grounding audit
+    # 4. answer grounding audit
     context = {"x": {"stop": 4173.348, "rr": 1.14}}
     good = audit_answer("SL 4173.35 dan RR 1.14", context)
     fake = audit_answer("SL 4173.35 dan RR 3.77", context)

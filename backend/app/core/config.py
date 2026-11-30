@@ -64,6 +64,11 @@ class Settings(BaseSettings):
     # CORS
     cors_origins: str = "http://localhost:5173"
 
+    # Trade Plan gate (product-owner decision): BUY/SELL is emitted only when
+    # the plan's actual reward/risk, after available transaction costs, is at
+    # least this value (2.0 = 1:2). Read only via trade_plan.minimum_rr().
+    minimum_rr: float = 2.0
+
     log_level: str = "info"
 
     @property

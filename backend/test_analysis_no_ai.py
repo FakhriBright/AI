@@ -20,7 +20,7 @@ from app.services.analysis.confirmation import ConfirmationResult
 from app.services.analysis.levels import KeyLevels, LevelZone
 from app.services.analysis.pipeline import _build_stop_plan
 from app.services.analysis.scenario import Scenario
-from app.services.analysis.trade_plan import build_trade_plan
+from app.services.analysis.trade_plan import build_trade_plan, effective_rr
 
 passed = 0
 failed = 0
@@ -62,8 +62,11 @@ RISK = SimpleNamespace(risk_percent=1.0, risk_amount=10.0, volume=0.1, estimated
 # Unit: deterministic trade plan rules
 # ---------------------------------------------------------------------------
 def unit_tests() -> None:
-    levels = KeyLevels(symbol="T", current_price=1.1, supports=[zone(1.0950), zone(1.0900)],
-                       resistances=[zone(1.1050), zone(1.1100)])
+    # Targets chosen so the valid BUY/SELL cases clear the configured minimum
+    # RR (2.0): BUY 1.1010/1.0980 -> 1.1080 = 2.33, SELL 1.0990/1.1030 -> 1.0900 = 2.25.
+    # Below-minimum behaviour is covered by test_rr_gate.py.
+    levels = KeyLevels(symbol="T", current_price=1.1, supports=[zone(1.0900), zone(1.0850)],
+                       resistances=[zone(1.1080), zone(1.1100)])
 
     # 6. WAITING when the setup is not confirmed
     sc = scenario("bullish", trigger=1.1000, invalidation=1.0980)
@@ -97,9 +100,9 @@ def unit_tests() -> None:
     check("BUY: stop < entry < target, ready, action BUY",
           plan.action == "BUY" and plan.status == "ready_for_manual_review"
           and plan.stop_price < plan.entry_price < plan.target_price, json.dumps([plan.stop_price, plan.entry_price, plan.target_price]))
-    check("BUY: target = nearest resistance beyond entry", plan.target_price == 1.1050)
+    check("BUY: target = nearest resistance beyond entry", plan.target_price == 1.1080)
     check("BUY: RR = (target-entry)/(entry-stop), 2 decimals",
-          plan.rr_ratio == round((1.1050 - 1.1010) / (1.1010 - 1.0980), 2), str(plan.rr_ratio))
+          plan.rr_ratio == round((1.1080 - 1.1010) / (1.1010 - 1.0980), 2), str(plan.rr_ratio))
 
     # SELL geometry and RR
     sc_s = scenario("bearish", trigger=1.1000, invalidation=1.1030)
@@ -108,7 +111,7 @@ def unit_tests() -> None:
     check("SELL: target < entry < stop, action SELL",
           plan.action == "SELL" and plan.target_price < plan.entry_price < plan.stop_price)
     check("SELL: target = nearest support below entry, RR from engine values",
-          plan.target_price == 1.0950 and plan.rr_ratio == round((1.0990 - 1.0950) / (1.1030 - 1.0990), 2))
+          plan.target_price == 1.0900 and plan.rr_ratio == round((1.0990 - 1.0900) / (1.1030 - 1.0990), 2), str(plan.rr_ratio))
 
     # 8. No TP without a valid target
     empty = KeyLevels(symbol="T", current_price=1.1, supports=[zone(1.2)], resistances=[zone(1.0)])
@@ -121,7 +124,7 @@ def unit_tests() -> None:
     # Risk missing: levels still computed, status says what is missing
     plan = build_trade_plan("T", sc, confirmed(1.1010), stop_plan=stop, risk_plan=None, levels=levels)
     check("no account risk -> confirmed_needs_risk with entry/stop/target/RR from the engine",
-          plan.status == "confirmed_needs_risk" and plan.target_price == 1.1050
+          plan.status == "confirmed_needs_risk" and plan.target_price == 1.1080
           and plan.rr_ratio is not None and plan.volume is None)
 
     # Symbol digits
@@ -195,14 +198,51 @@ async def live_tests() -> None:
         plan = resp.trade_plan
         overlays = (resp.chart_overlays or {}).get("overlays") or []
         check(f"{sym}: ai block marked skipped", resp.ai.provider == "skipped" and resp.ai.analysis == "")
+        intel = resp.intelligence or {}
+        ev_items = (intel.get("evidence") or {}).get("items") or []
+        check(f"{sym}: intelligence block present (evidence, regimes, mtf)",
+              bool(ev_items) and set(intel.get("regimes") or {}) >= {"M5", "M15", "H1", "H4", "D1"} and "alignment" in (intel.get("mtf") or {}))
+        check(f"{sym}: evidence ids unique", len({i["id"] for i in ev_items}) == len(ev_items))
+        check(f"{sym}: intelligence is descriptive only (no BUY/SELL)",
+              '"BUY"' not in json.dumps(intel) and '"SELL"' not in json.dumps(intel))
+        strat = resp.strategy or {}
+        life = strat.get("lifecycle") or {}
+        check(f"{sym}: strategy block present in shadow mode (catalog of 10, lifecycle)",
+              strat.get("mode") == "shadow" and len(strat.get("catalog") or []) == 10 and "state" in life)
+        check(f"{sym}: Trade Plan carries the strategy engine's lifecycle state",
+              plan.get("lifecycle_state") == life.get("state")
+              and plan.get("strategy_id") == ((strat.get("active") or {}).get("strategy_id")))
+        if strat.get("active"):
+            check(f"{sym}: plan built from the active strategy's scenario",
+                  plan.get("scenario_name") == strat["active"].get("plan_scenario"))
+            sz = [o for o in overlays if o["layer"] == "strategy" and ":strategy:zone:" in o["id"]]
+            check(f"{sym}: chart draws the active strategy zone once", len(sz) == 1)
         check(f"{sym}: chart overlays built ({len(overlays)})", len(overlays) > 20)
         check(f"{sym}: overlays only for {sym}", all(o["symbol"] == sym and o["id"].startswith(f"{sym}:") for o in overlays))
         check(f"{sym}: trade plan action {plan.get('action')} / status {plan.get('status')}",
               plan.get("action") in {"BUY", "SELL", "WAIT"} and plan.get("status"))
         check(f"{sym}: plan built from the selected scenario", plan.get("scenario_name") == resp.selected_scenario["name"])
         if plan.get("action") == "WAIT":
-            check(f"{sym}: WAIT plan has no full order levels",
-                  not (plan.get("entry_price") and plan.get("stop_price") and plan.get("target_price")))
+            full = bool(plan.get("entry_price") and plan.get("stop_price") and plan.get("target_price"))
+            if full:
+                # Only allowed when the minimum-RR gate refused it, or (Stage 4)
+                # the strategy lifecycle gate did (levels shown for
+                # information, never executable).
+                eff = effective_rr(plan["direction"], plan["entry_price"], plan["stop_price"],
+                                   plan["target_price"], plan.get("spread_cost"))
+                check(f"{sym}: WAIT with full levels only when RR < minimum or the strategy is not ENTRY_VALID",
+                      (plan.get("status") == "rr_below_minimum" and eff is not None and eff < plan["minimum_rr"])
+                      or (plan.get("status") == "strategy_not_confirmed" and plan.get("lifecycle_state") != "ENTRY_VALID"),
+                      json.dumps({k: plan.get(k) for k in ("status", "rr_ratio", "rr_net", "minimum_rr", "lifecycle_state")}))
+            else:
+                check(f"{sym}: WAIT plan has no full order levels", True)
+        else:
+            eff = effective_rr(plan["direction"], plan["entry_price"], plan["stop_price"],
+                               plan["target_price"], plan.get("spread_cost"))
+            check(f"{sym}: {plan['action']} only with effective RR >= minimum",
+                  eff is not None and eff >= plan["minimum_rr"] - 1e-9, str(eff))
+            check(f"{sym}: {plan['action']} only with strategy lifecycle ENTRY_VALID",
+                  plan.get("lifecycle_state") == "ENTRY_VALID")
         if plan.get("stop_price") is not None:
             sign = 1 if plan["direction"] == "bullish" else -1
             check(f"{sym}: stop on the invalidation side of entry", sign * (plan["entry_price"] - plan["stop_price"]) > 0)
@@ -220,6 +260,25 @@ async def live_tests() -> None:
                   (pos.get("entry"), pos.get("stop"), pos.get("target")) == (plan.get("entry_price"), plan.get("stop_price"), plan.get("target_price")))
         else:
             check(f"{sym}: chart shows WAITING when no position is executable", wait is not None or plan.get("entry_price") is None)
+
+    # Strategy-engine failure: analysis still answers, plan forced to WAIT.
+    import app.services.strategy.engine as strategy_engine
+
+    orig_select = strategy_engine.select
+
+    def broken_select(*a, **k):
+        raise RuntimeError("simulated strategy engine failure")
+
+    strategy_engine.select = broken_select
+    try:
+        req = SimpleNamespace(client=SimpleNamespace(host="no-ai-failsafe"))
+        resp = await route.analyze_market(symbol="EURUSDm", request=req, count=300, provider=market, db=None, current_user=user)
+        check("strategy engine failure: GET /analysis still answers with a WAIT plan and no active strategy",
+              resp.trade_plan.get("action") == "WAIT" and not (resp.strategy or {}).get("active"))
+    except Exception as exc:  # noqa: BLE001
+        check("strategy engine failure: GET /analysis still answers", False, repr(exc))
+    finally:
+        strategy_engine.select = orig_select
 
     # 3, 11: chat makes exactly one AI call, with the right symbol's context
     counting = CountingProvider()

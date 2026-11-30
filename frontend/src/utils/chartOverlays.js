@@ -27,6 +27,7 @@ export const LAYERS = [
   { id: 'sr', label: 'Support & Resistance' },
   { id: 'premium_discount', label: 'Premium & Discount' },
   { id: 'trade_plan', label: 'Trade Plan' },
+  { id: 'strategy', label: 'Active Strategy' },
   { id: 'annotations', label: 'Analysis Annotations' },
 ]
 
@@ -56,6 +57,9 @@ export const CATEGORIES = [
     { id: 'support', label: 'Support' }, { id: 'resistance', label: 'Resistance' },
     { id: 'supply', label: 'Supply' }, { id: 'demand', label: 'Demand' },
   ] },
+  { id: 'strategy', label: 'Active Strategy', types: [
+    { id: 'strategy', label: 'Strategy zone / invalidation / lifecycle' },
+  ], unsupported: ['Trendline Pullback', 'Flag & Channel Continuation'] },
   { id: 'plan', label: 'Trade Plan', types: [{ id: 'plan', label: 'Trade Plan / WAITING' }] },
   { id: 'annotations', label: 'Analysis Annotations', types: [
     { id: 'callout', label: 'Analytical callouts' },
@@ -147,6 +151,7 @@ export function overlayType(o) {
     case 'plan':
     case 'chat':
       return 'plan'
+    case 'strategy': return 'strategy'
     case 'callout': return 'callout'
     case 'rel': return 'relation'
     case 'scn': return 'scenario'
@@ -449,6 +454,7 @@ const STANDARD_TABLE = {
   support: FROM('M15'), resistance: FROM('M15'),
   supply: [], demand: [],
   plan: ALL_TF,
+  strategy: ALL_TF,
   callout: ALL_TF, relation: [], scenario: ALL_TF, confluence: ALL_TF,
 }
 
@@ -460,6 +466,7 @@ const CLEAN_TABLE = {
   bsl: ALL_TF, ssl: ALL_TF, sweep: ALL_TF,
   support: FROM('M15'), resistance: FROM('M15'),
   plan: ALL_TF,
+  strategy: ALL_TF,
   scenario: ALL_TF,
 }
 
@@ -492,7 +499,7 @@ const V1_LAYER_TYPES = {
   fvg: ['fvg'], order_blocks: ['ob'],
   liquidity: ['bsl', 'ssl', 'eqh', 'eql', 'sweep'],
   trendline: ['trendline'], sr: ['support', 'resistance'],
-  premium_discount: ['premium', 'eq', 'discount'], trade_plan: ['plan'],
+  premium_discount: ['premium', 'eq', 'discount'], trade_plan: ['plan'], strategy: ['strategy'],
 }
 
 export function loadLayerPrefs() {
