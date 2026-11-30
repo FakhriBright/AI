@@ -31,6 +31,7 @@ import {
   visibleOverlays,
 } from '../utils/chartOverlays'
 import {
+  ALWAYS_LABELLED_ZONE_TYPES,
   EMPHASIS_STYLE,
   MUTED_FACTOR,
   SCENARIO_TIER_STYLE,
@@ -1034,7 +1035,7 @@ function drawOverlay(geom, item, highlighted) {
         ctx.strokeRect(x1, yTop, w, yBottom - yTop)
       }
       // Consolidated members: the confluence band carries the label (inspect via hover).
-      if (!consolidated && (!minimal || highlighted || type === 'fvg' || type === 'ob')) {
+      if (!consolidated && (!minimal || highlighted || ALWAYS_LABELLED_ZONE_TYPES.has(type))) {
         const short = type === 'fvg' ? 'FVG' : type === 'ob' ? 'OB' : (SHORT_NAME[type] || o.name)
         // Compact: lifecycle suffix only when it adds information (engine state).
         const suffix = o.status !== 'active' ? ` · ${o.status}`
@@ -1099,7 +1100,9 @@ function drawOverlay(geom, item, highlighted) {
         ctx.beginPath(); ctx.moveTo(x2 - 4, y - 4); ctx.lineTo(x2 + 4, y + 4); ctx.moveTo(x2 + 4, y - 4); ctx.lineTo(x2 - 4, y + 4); ctx.stroke()
         ctx.restore()
         if (!minimal) placeLabel(geom, `${tfTag}${SHORT_NAME[type] || o.name} swept`, x2 - 8, y - 3, { color, priority: 1, key: o.id, ids })
-      } else if (highlighted || o.layer === 'trade_plan') {
+      } else if (highlighted || o.layer === 'trade_plan' || o.layer === 'strategy') {
+        // Trade plan and active-strategy lines (strategy invalidation, broken
+        // level) keep a priced tag in every preset, incl. Clean.
         placeLabel(geom, `${label} ${fmt(o.price)}`, x2 - 2, y - 9, { color, tag: true, priority: 3, key: o.id, ids })
       } else if (!minimal && !geom.consolidated?.has(o.id)) {
         // Liquidity labels sit at their origin (the swing), keeping the right edge clear.

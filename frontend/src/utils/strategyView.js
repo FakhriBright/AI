@@ -7,9 +7,18 @@
 const EXECUTABLE = new Set(['BUY', 'SELL'])
 
 /**
+ * ENTRY VALID is shown only when the backend Trade Plan says BUY/SELL AND its
+ * strategy lifecycle is exactly ENTRY_VALID. Both values are copied from the
+ * plan; nothing is recomputed here.
+ */
+export function isEntryValid(tradePlan) {
+  return EXECUTABLE.has(String(tradePlan?.action || '').toUpperCase()) && tradePlan?.lifecycle_state === 'ENTRY_VALID'
+}
+
+/**
  * How one scenario card must be presented next to the authoritative Trade Plan.
  * - The plan's own scenario (trade_plan.scenario_name) is the only one that can
- *   show an entry, and only when trade_plan.action is BUY/SELL.
+ *   show an entry, and only when isEntryValid(trade_plan).
  * - Every other scenario is a candidate: its `status` / `trigger_confirmed` come
  *   from the scenario classifier (breakout / rejection read), NOT from the plan,
  *   so they are never shown as ACTIVE / CONFIRMED.
@@ -21,16 +30,18 @@ export function scenarioCardView(scenario, tradePlan) {
   const status = String(plan.status || 'waiting')
   const met = scenario?.trigger_confirmed === true
   if (isPlan) {
-    const entry = EXECUTABLE.has(action)
+    const entry = isEntryValid(plan)
+    const lifecycle = String(plan.lifecycle_state || 'n/a').replace(/_/g, ' ')
     return {
       role: 'plan',
       roleText: 'TRADE PLAN SCENARIO',
       statusText: `Trade Plan: ${action} · ${status.replace(/_/g, ' ')}`
-        + (plan.lifecycle_state ? ` · lifecycle ${plan.lifecycle_state.replace(/_/g, ' ')}` : ''),
+        + (plan.lifecycle_state ? ` · lifecycle ${lifecycle}` : ''),
       confirmText: entry ? `ENTRY VALID · ${action} (Trade Plan)`
-        : met ? `TRIGGER CANDLE CLOSED · PLAN ${action} (${status.replace(/_/g, ' ')})`
-          : 'AWAITING TRIGGER CANDLE',
-      confirmClass: entry ? 'badge-bullish' : met ? 'badge-warning' : 'badge-neutral',
+        : EXECUTABLE.has(action) ? `PLAN ${action} · LIFECYCLE ${lifecycle} · NOT ENTRY VALID`
+          : met ? `TRIGGER CANDLE CLOSED · PLAN ${action} (${status.replace(/_/g, ' ')})`
+            : 'AWAITING TRIGGER CANDLE',
+      confirmClass: entry ? 'badge-bullish' : met || EXECUTABLE.has(action) ? 'badge-warning' : 'badge-neutral',
       entryValid: entry,
     }
   }

@@ -82,7 +82,10 @@ export function rankScenarios(scenarios, { selectedName = null, htfDirection = n
 
     const topTied = rows.filter((x) => cmp(x, rows[0]) === 0).length
     let tier = 'secondary'
-    if (cmp(row, rows[0]) === 0) tier = topTied > 1 || selectedElsewhere ? 'unranked' : 'primary'
+    // Selected elsewhere (e.g. the Trade Plan is built from a strategy
+    // scenario): no candidate here is promoted, not even as UNRANKED (which is
+    // drawn with primary emphasis).
+    if (cmp(row, rows[0]) === 0 && !selectedElsewhere) tier = topTied > 1 ? 'unranked' : 'primary'
     const muted = stale || row.conviction === 'low' || row.aligned === -1
     return { name: row.sc.name, tier, muted, rank: i + 1, reasons }
   })
@@ -379,6 +382,10 @@ export function assignEmphasis(items, { currentPrice = null } = {}) {
   }
   return out
 }
+
+// Zone types whose on-chart label stays visible in the minimal-label (Clean)
+// preset: detector FVG / OB and the active strategy context.
+export const ALWAYS_LABELLED_ZONE_TYPES = new Set(['fvg', 'ob', 'strategy'])
 
 export const EMPHASIS_STYLE = {
   primary: { alpha: 1, fill: 1.35, width: 0.4 },

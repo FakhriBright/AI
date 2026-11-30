@@ -624,15 +624,21 @@ export function buildDerived({ symbol, marketBias, scenarios, currentPrice, sele
 
   // Conditional scenarios: engine scenarios with a trigger level only. Drawn as
   // dashed projections to the right of the last candle, labelled CONDITIONAL,
-  // never as a prediction or a target. The strategy scenario the Trade Plan is
-  // built from is included, so ranking sees the plan's own scenario as the
-  // selection and legacy candidates stay secondary.
-  const items = [...(scenarios?.strategy_scenarios || []), ...(scenarios?.intraday_scenarios || []),
-    ...(scenarios?.scalp_scenarios || [])]
+  // never as a prediction or a target.
+  // While the Trade Plan is not executable (WAIT), nothing is drawn as if it
+  // were: the plan's own scenario is not projected (the plan's WAITING label
+  // marks its trigger; the strategy invalidation line its invalidation), the
+  // other candidates are capped at SECONDARY (no TRIGGER / INVALIDATION /
+  // TARGET tags) and no target is attached.
+  const executable = ['BUY', 'SELL'].includes(String(tradePlan?.action || '').toUpperCase())
+  const planName = tradePlan?.scenario_name
+  const items = [...(scenarios?.intraday_scenarios || []), ...(scenarios?.scalp_scenarios || [])]
     .filter((sc) => typeof sc.trigger_reference === 'number' && !String(sc.status || '').includes('invalid'))
+    .filter((sc) => executable || sc.name !== planName)
   // Visual priority only (see chartVisuals.rankScenarios); never changes validity.
   const ranks = Object.fromEntries(
-    rankScenarios(items, { selectedName, htfDirection: marketBias?.htf?.direction, stale }).map((r) => [r.name, r])
+    rankScenarios(items, { selectedName, htfDirection: marketBias?.htf?.direction, stale })
+      .map((r) => [r.name, executable ? r : { ...r, tier: 'secondary' }])
   )
   for (const sc of items) {
     if (typeof currentPrice !== 'number') continue
@@ -651,8 +657,9 @@ export function buildDerived({ symbol, marketBias, scenarios, currentPrice, sele
         sources: [`scenario:${sc.name}`],
         trigger: sc.trigger, invalidation: sc.invalidation,
         invalidation_price: typeof sc.invalidation_reference === 'number' ? sc.invalidation_reference : null,
-        // Target only when the existing trade plan belongs to this scenario.
-        target_price: tradePlan?.scenario_name === sc.name && typeof tradePlan?.target_price === 'number'
+        // Target only when the existing trade plan belongs to this scenario
+        // and is executable (BUY/SELL); a WAIT plan never shows a target.
+        target_price: executable && planName === sc.name && typeof tradePlan?.target_price === 'number'
           ? tradePlan.target_price : null,
         conviction: sc.conviction, confirmed: Boolean(sc.trigger_confirmed),
         text: [
