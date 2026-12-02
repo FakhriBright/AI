@@ -485,6 +485,64 @@ export function stabilizeScale(prev, next, key) {
 }
 
 // ---------------------------------------------------------------------------
+// 8b. Navigation (MT5-like): manual price scale, vertical pan, wheel zoom.
+// View geometry only: candles, overlays and analysis values never change.
+// ---------------------------------------------------------------------------
+export const PRICE_SCALE = {
+  perPx: 0.006, // span x e^(0.006 * dy): ~1.8x per 100 px of drag
+  minFactor: 1 / 50, // manual span limits relative to the automatic span
+  maxFactor: 50,
+}
+export const ZOOM_LIMITS = { minCandles: 15, perPx: 0.0014, maxStep: 1.25 }
+
+/**
+ * Price-axis drag: dragging DOWN compresses (larger span, smaller candles),
+ * dragging UP stretches (smaller span, taller candles), around the middle of
+ * the range the drag started from (MT5 price scale). Clamped to
+ * [autoSpan / 50, autoSpan * 50] when the automatic span is known.
+ */
+export function scalePriceRange(range, dyPx, { autoSpan = null, perPx = PRICE_SCALE.perPx } = {}) {
+  const span = range.max - range.min
+  if (!(span > 0) || !Number.isFinite(dyPx)) return range
+  let next = span * Math.exp(dyPx * perPx)
+  if (autoSpan > 0) next = Math.min(autoSpan * PRICE_SCALE.maxFactor, Math.max(autoSpan * PRICE_SCALE.minFactor, next))
+  const mid = (range.max + range.min) / 2
+  return { min: mid - next / 2, max: mid + next / 2 }
+}
+
+/**
+ * Vertical pan: the price under the pointer follows the pointer. Dragging
+ * down by dy px shifts the visible window UP by dy / chartHeight of its span.
+ */
+export function panPriceRange(range, dyPx, chartHeight) {
+  const span = range.max - range.min
+  if (!(span > 0) || !(chartHeight > 0) || !Number.isFinite(dyPx)) return range
+  const shift = (dyPx / chartHeight) * span
+  return { min: range.min + shift, max: range.max + shift }
+}
+
+/**
+ * Next visible candle count for one wheel event. Proportional to the wheel
+ * delta (mouse notch ~100 px -> x1.15 / x0.87, as before; trackpads scroll in
+ * small steps), at least one candle per event, within [15, loaded candles].
+ */
+export function zoomCandleCount(size, deltaY, deltaMode, maxCandles) {
+  const px = deltaMode === 1 ? deltaY * 33 : deltaMode === 2 ? deltaY * 400 : deltaY
+  if (!Number.isFinite(px) || px === 0) return size
+  const f = Math.min(ZOOM_LIMITS.maxStep, Math.max(1 / ZOOM_LIMITS.maxStep, Math.exp(px * ZOOM_LIMITS.perPx)))
+  let next = Math.round(size * f)
+  if (next === size) next += px > 0 ? 1 : -1
+  return Math.max(ZOOM_LIMITS.minCandles, Math.min(Math.max(ZOOM_LIMITS.minCandles, maxCandles), next))
+}
+
+/** True when (x, y) is on the right price axis, beside the plot area. */
+export function inPriceAxis(geom, x, y) {
+  if (!geom) return false
+  const { width, height, padding } = geom
+  return x >= width - padding.right && x <= width && y >= padding.top && y <= height - padding.bottom
+}
+
+// ---------------------------------------------------------------------------
 // 9. Market read (summary of the EXISTING engine output; no new analysis)
 // ---------------------------------------------------------------------------
 /**

@@ -37,7 +37,11 @@ import {
   SCENARIO_TIER_STYLE,
   assignEmphasis,
   computeAutoscale,
+  inPriceAxis,
+  panPriceRange,
+  scalePriceRange,
   scenarioBadge,
+  zoomCandleCount,
   stabilizeScale,
   shortScenarioName,
   tfProfile,
@@ -164,8 +168,20 @@ const objectFilter = ref({ tf: 'current', status: 'all', source: 'all' })
 // once the user pans (null = follow the latest candle). Time-anchored so a data
 // refresh does not shift the view.
 const view = ref({ size: DEFAULT_VISIBLE, anchor: null })
-const drag = { active: false, moved: false, startX: 0, startIndex: 0 }
+const drag = {
+  active: false, moved: false, startX: 0, startIndex: 0,
+  // 'pan' (plot area: horizontal + vertical) or 'scale' (right price axis)
+  mode: 'pan', startY: 0, startRange: null, vActive: false,
+}
 let lastGeom = null
+// Manual price range (MT5-like price-axis drag / vertical pan); null = Auto
+// Scale (candle-first autoscale). View only: never changes data or analysis.
+const priceView = ref(null)
+let lastAutoSpan = null
+// A vertical pan in Auto Scale starts only after a clearly vertical drag, so
+// a horizontal pan with a slightly shaky hand never leaves Auto Scale.
+const V_PAN_START_PX = 12
+const chartCursor = ref('crosshair')
 let scaleState = null // automatic price range with hysteresis (viewport stability)
 const hoverInfo = ref(null) // { o, x, y }
 const selected = ref(null) // pinned object details
@@ -208,7 +224,15 @@ const priceSourceHelp = 'Bid/Ask: live MT5 tick (same value as the header, refre
 
 function resetView() {
   view.value = { size: DEFAULT_VISIBLE, anchor: null }
+  priceView.value = null // back to Auto Scale
   scaleState = null // explicit reset: recompute the automatic price range
+}
+
+// Auto Scale: drop the manual price range; the time window is kept.
+function resetPriceScale() {
+  priceView.value = null
+  scaleState = null
+  renderChart()
 }
 const visibleRange = ref(null) // price range of the last render (for Relevant Only)
 
@@ -456,6 +480,7 @@ function rebuildDerived() {
 
 watch(() => [props.marketBias, props.scenarios, props.selectedScenario, props.tradePlan, isStale.value], rebuildDerived)
 watch(view, () => renderChart(), { deep: true })
+watch(priceView, () => renderChart())
 // Live tick (every 2 s): redraw so the BID marker follows the header price
 // (label layout is cached, only the marker moves).
 watch(liveBid, () => renderChart())
@@ -605,8 +630,11 @@ function renderChart() {
     refs: [triggerRef, invalidationRef],
   }), viewportKey)
   scaleState = scale
-  const chartMin = scale.min
-  const chartMax = scale.max
+  lastAutoSpan = scale.max - scale.min
+  // Manual price scale (drag on the price axis / vertical pan) replaces the
+  // automatic range for drawing only; every object uses the same getY.
+  const chartMin = priceView.value ? priceView.value.min : scale.min
+  const chartMax = priceView.value ? priceView.value.max : scale.max
   const adjustedRange = chartMax - chartMin
   // Reference space after the last candle only when a scenario trigger lies in
   // the visible price range (no empty projection area otherwise).
@@ -689,6 +717,12 @@ function renderChart() {
   const overlays = visibleOverlays(activeTf.value, layerPrefs.value, range)
   drawOverlays(geom, overlays, 'under')
 
+  // Candles stay inside the plot area (a manual price range can move them
+  // beyond it); in Auto Scale every candle is inside anyway.
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(padding.left, padding.top, chartWidth, chartHeight)
+  ctx.clip()
   for (let i = 0; i < count; i++) {
     const c = candleList[i]
     const x = padding.left + i * candleSpacing + candleSpacing / 2
@@ -730,6 +764,7 @@ function renderChart() {
       geom.reserved.push({ l: x - candleWidth / 2 - 1, r: x + candleWidth / 2 + 1, t: highY - 1, b: lowY + 1 })
     }
   }
+  ctx.restore()
 
   // Current price marker: live BID (same source as the header). Falls back to the
   // last candle close, labelled LAST, when no tick is available.
@@ -1617,15 +1652,24 @@ function canvasPoint(e) {
 
 function handleMouseDown(e) {
   if (!lastGeom || e.button !== 0) return
+  const { x, y } = canvasPoint(e)
   drag.active = true
   drag.moved = false
   drag.startX = e.clientX
+  drag.startY = e.clientY
   drag.startIndex = lastGeom.start
+  drag.startRange = { min: lastGeom.chartMin, max: lastGeom.chartMax }
+  drag.mode = inPriceAxis(lastGeom, x, y) ? 'scale' : 'pan'
+  // With a manual scale the chart pans freely in both directions (MT5 fixed
+  // scale); in Auto Scale vertical pan needs a clearly vertical drag first.
+  drag.vActive = drag.mode === 'pan' && Boolean(priceView.value)
+  chartCursor.value = drag.mode === 'scale' ? 'ns-resize' : 'grabbing'
 }
 
 function handleMouseUp(e) {
   const wasDrag = drag.moved
   drag.active = false
+  chartCursor.value = drag.mode === 'scale' ? 'ns-resize' : 'crosshair'
   if (wasDrag || !canvasRef.value) return
   // Click: select an object (callouts highlight their source objects).
   const { x, y } = canvasPoint(e)
@@ -1647,17 +1691,42 @@ function handleMouseMove(e) {
   if (!canvas || !candles.value.length || !lastGeom) return
   const { x, y } = canvasPoint(e)
 
+  if (drag.active && drag.mode === 'scale') {
+    // Price-axis drag: scale the visible price range only (no horizontal pan).
+    const dy = e.clientY - drag.startY
+    if (dy !== 0) drag.moved = true
+    priceView.value = scalePriceRange(drag.startRange, dy, { autoSpan: lastAutoSpan })
+    return
+  }
+
   if (drag.active) {
-    const shift = Math.round((drag.startX - e.clientX) / lastGeom.candleSpacing)
+    const dx = drag.startX - e.clientX
+    const shift = Math.round(dx / lastGeom.candleSpacing)
     if (shift !== 0) drag.moved = true
     const size = Math.min(view.value.size, candles.value.length)
     const latestStart = candles.value.length - size
     const start = Math.max(0, Math.min(latestStart, drag.startIndex + shift))
     const anchor = start >= latestStart ? null : candles.value[start].time_utc
     if (anchor !== view.value.anchor) view.value = { size, anchor }
+
+    // Vertical pan (price window follows the pointer).
+    const dy = e.clientY - drag.startY
+    if (!drag.vActive && Math.abs(dy) > V_PAN_START_PX && Math.abs(dy) > Math.abs(dx) * 1.5) {
+      drag.vActive = true
+      drag.startY = e.clientY // start from here: no jump when it engages
+      drag.startRange = { min: lastGeom.chartMin, max: lastGeom.chartMax }
+    }
+    if (drag.vActive) {
+      const d = e.clientY - drag.startY
+      if (d !== 0) {
+        drag.moved = true
+        priceView.value = panPriceRange(drag.startRange, d, lastGeom.chartHeight)
+      }
+    }
     return
   }
 
+  chartCursor.value = inPriceAxis(lastGeom, x, y) ? 'ns-resize' : 'crosshair'
   mousePos.value = { x, y }
   const idx = xToIndex(lastGeom, x)
   hoveredCandle.value = idx >= 0 && idx < candles.value.length && idx >= lastGeom.start ? candles.value[idx] : null
@@ -1672,15 +1741,24 @@ function handleWheel(e) {
   const { x } = canvasPoint(e)
   const pivot = xToIndex(lastGeom, x)
   const total = candles.value.length
-  const size = Math.max(15, Math.min(total, Math.round(view.value.size * (e.deltaY > 0 ? 1.15 : 0.87))))
+  const size = zoomCandleCount(Math.min(view.value.size, total), e.deltaY, e.deltaMode, total)
   const frac = (pivot - lastGeom.start) / Math.max(1, Math.min(view.value.size, total))
   const latestStart = total - size
   const start = Math.max(0, Math.min(latestStart, Math.round(pivot - frac * size)))
   view.value = { size, anchor: start >= latestStart ? null : candles.value[start].time_utc }
 }
 
+// Double-click: on the price axis -> Auto Scale only; on the plot -> back to
+// the latest candles with Auto Scale (previous behaviour).
+function handleDblClick(e) {
+  const { x, y } = canvasPoint(e)
+  if (inPriceAxis(lastGeom, x, y)) resetPriceScale()
+  else resetView()
+}
+
 function handleMouseLeave() {
   drag.active = false
+  chartCursor.value = 'crosshair'
   mousePos.value = { x: -1, y: -1 }
   hoveredCandle.value = null
   hoverInfo.value = null
@@ -1774,8 +1852,8 @@ onUnmounted(() => {
       </div>
 
       <div class="text-muted text-xs">
-        <span title="Mouse wheel: zoom · drag: pan · double-click: back to latest · click an object: details">
-          Wheel zoom · drag pan · dbl-click reset ·
+        <span title="Mouse wheel: zoom (time) · drag chart: pan (time, and price once the scale is manual or the drag is vertical) · drag the right price axis: scale price · double-click price axis: Auto Scale · double-click chart: back to latest · click an object: details">
+          Wheel zoom · drag pan · drag price axis: scale · dbl-click reset ·
         </span>
         <span>Timeframe: <strong>{{ activeTf }}</strong> · {{ tfProfile(activeTf).label }}</span>
       </div>
@@ -1801,6 +1879,14 @@ onUnmounted(() => {
           {{ p.label }}
         </button>
       </span>
+      <button
+        class="btn btn-secondary btn-sm"
+        :class="{ 'tool-on': !priceView }"
+        :title="priceView ? 'Manual price scale (price axis drag / vertical pan). Click: back to Auto Scale (same as double-clicking the price axis).' : 'Auto Scale on: the price range fits the visible candles. Drag the right price axis to scale manually.'"
+        @click="resetPriceScale"
+      >
+        {{ priceView ? 'Auto scale ⟲' : 'Auto scale' }}
+      </button>
       <label class="overlay-chip" :class="{ on: layerPrefs.relevantOnly }" title="Only live objects inside the visible price range; latest swings only">
         <input type="checkbox" :checked="layerPrefs.relevantOnly" @change="setOption('relevantOnly', $event.target.checked)" />
         Relevant only
@@ -1979,9 +2065,9 @@ onUnmounted(() => {
       @mouseup="handleMouseUp"
       @mouseleave="handleMouseLeave"
       @wheel.prevent="handleWheel"
-      @dblclick="resetView"
+      @dblclick="handleDblClick"
     >
-      <canvas ref="canvasRef" class="trading-canvas"></canvas>
+      <canvas ref="canvasRef" class="trading-canvas" :style="{ cursor: chartCursor }"></canvas>
       <div
         v-if="hoverInfo"
         class="chart-tooltip"
