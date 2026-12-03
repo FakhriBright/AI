@@ -63,9 +63,13 @@ def _get(c: Any, k: str) -> Any:
 
 
 def zone_formed_time(candidate: dict[str, Any]) -> datetime | None:
-    """When the candidate's zone exists: the CLOSE of its anchor (primary
-    evidence) bar - the same convention as engine._formed_after. None when the
-    anchor time or its timeframe is unknown."""
+    """When the candidate's zone exists: candidates.zone_formed_time (close of
+    the last bar its detector needed, e.g. a S&D zone's impulse candle);
+    fallback the CLOSE of its anchor bar (engine._formed_after convention).
+    None when unknown."""
+    explicit = _utc(candidate.get("zone_formed_time"))
+    if explicit is not None:
+        return explicit
     start = _utc(candidate.get("anchor_time"))
     tf = (candidate.get("primary") or {}).get("timeframe") or candidate.get("timeframe")
     minutes = TIMEFRAME_MINUTES.get(tf or "")

@@ -90,6 +90,46 @@ export function uniqueIds(ids) {
 }
 
 /**
+ * Market decision state for the chart / panel, from the engine only:
+ * strategy.selection (PRIMARY / NO_ACTIVE_STRATEGY / MIXED), the lifecycle
+ * state and reasons, and the Trade Plan action. Selection and entry validity
+ * stay separate: a PRIMARY strategy is "ENTRY VALID" only through isEntryValid.
+ */
+const STATE_TEXT = {
+  WATCH: 'WATCHING', APPROACHING: 'APPROACHING ZONE', IN_ZONE: 'IN ZONE',
+  WAITING_CONFIRMATION: 'WAITING FOR CONFIRMATION', ENTRY_VALID: 'ENTRY VALID',
+  INVALIDATED: 'INVALIDATED', EXPIRED: 'EXPIRED',
+}
+export function decisionState(strategy, tradePlan) {
+  const sel = strategy?.selection
+  const life = strategy?.lifecycle || {}
+  if (!strategy) return { status: 'UNAVAILABLE', title: 'STRATEGY ENGINE UNAVAILABLE', detail: '', tone: 'neutral' }
+  const status = sel?.status || (strategy.active ? 'PRIMARY' : 'NO_ACTIVE_STRATEGY')
+  if (status !== 'PRIMARY') {
+    return {
+      status,
+      title: status === 'MIXED' ? 'MIXED · NO ACTIVE STRATEGY' : 'NO ACTIVE STRATEGY',
+      detail: sel?.reason || (life.reasons || [])[0] || '',
+      tone: 'neutral',
+    }
+  }
+  const reasons = life.reasons || []
+  const reacted = reasons.some((r) => String(r).startsWith('LTF structure missing'))
+  let title = STATE_TEXT[life.state] || String(life.state || 'WATCHING').replace(/_/g, ' ')
+  if (life.state === 'WAITING_CONFIRMATION' && reacted) title = 'REACTION DETECTED · WAITING FOR STRUCTURE'
+  // ENTRY VALID only with the Trade Plan's own BUY/SELL (single source).
+  if (life.state === 'ENTRY_VALID' && !isEntryValid(tradePlan)) title = 'WAITING FOR CONFIRMATION'
+  return {
+    status,
+    title,
+    strategy: strategy.active?.name || '',
+    direction: strategy.active?.direction || '',
+    detail: reasons[0] || '',
+    tone: isEntryValid(tradePlan) ? 'entry' : ['INVALIDATED', 'EXPIRED'].includes(life.state) ? 'neutral' : 'waiting',
+  }
+}
+
+/**
  * The analysis is stale when the newest market data it was built from (its
  * last closed M1 bar, from the engine's timeframe freshness) lags the chart's
  * newest candle by more than `limitMs` plus one chart bar. Falls back to the

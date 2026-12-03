@@ -129,6 +129,36 @@ def _gap_atr(price: float | None, low: float, high: float, atr: float | None) ->
     return round(max(low - price, price - high, 0.0) / atr, 2)
 
 
+# Closed bars of the source timeframe after the evidence's own time before the
+# zone is fully known (chronology: zone exists -> touch -> confirmation):
+#   S&D zone ... base candle + impulse candle (levels.py) -> 2
+#   S/R level .. newest swing + 3-bar fractal confirmation (builder) -> 4
+#   others ..... the evidence bar itself (FVG c3, break, sweep, MSS) -> 1
+FORMATION_BARS = {"DEMAND_ZONE": 2, "SUPPLY_ZONE": 2, "SUPPORT": 4, "RESISTANCE": 4}
+
+
+def zone_formed_time(item: dict[str, Any] | None, primary: dict[str, Any]) -> str | None:
+    """When the candidate's zone exists (UTC ISO): the close of the last bar
+    the detector needed. An order block exists once its validating break
+    closed (detail.break_time). None when the source time is unknown."""
+    from datetime import datetime, timedelta, timezone
+
+    def parse(v: Any) -> datetime | None:
+        try:
+            dt = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+    kind = primary.get("type")
+    minutes = TIMEFRAME_MINUTES.get(primary.get("timeframe") or "")
+    start = parse(((item or {}).get("detail") or {}).get("break_time")) if kind == "ORDER_BLOCK" else None
+    start = start or parse(primary.get("time"))
+    if start is None or not minutes:
+        return None
+    return (start + timedelta(minutes=minutes * FORMATION_BARS.get(kind, 1))).isoformat()
+
+
 def _item_range(item: dict[str, Any]) -> tuple[float, float] | None:
     low, high = _num(item.get("low")), _num(item.get("high"))
     if low is not None and high is not None:
@@ -268,6 +298,7 @@ def _make(
         "expiry_bars": spec.expiry_bars,
         "primary": primary,
         "anchor_time": primary.get("time"),
+        "zone_formed_time": zone_formed_time(ctx.items.get(primary.get("id")), primary),
         "retest": retest,
         "evidence_for": _unique([primary["id"]] + list(evidence_for or [])),
         "evidence_against": [],

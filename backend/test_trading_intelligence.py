@@ -676,6 +676,113 @@ def test_overlay_ids_unique_for_outside_bar_breaks():
           set(ids) == {f"EURUSDm:M1:break:choch:{st}:high", f"EURUSDm:M1:break:choch:{st}:low"}, ids)
 
 
+# ============================================ adaptive selection view (A)
+def _sel_cand(key, sid="fvg_ob_retracement", direction="bullish", score=60, eligible=True, htf="QUALIFIED",
+              fresh=5, dist=0.5, blockers=None, bias="bullish"):
+    from app.services.strategy.catalog import BY_ID
+    return {"key": key, "strategy_id": sid, "name": BY_ID[sid].name, "direction": direction, "timeframe": "M15",
+            "eligible": eligible, "score": score, "score_breakdown": {"base": 50, "htf_aligned": 15},
+            "primary": {"freshness_bars": fresh}, "distance_atr": dist, "regime": "TRENDING",
+            "blockers": blockers or [], "htf": {"state": htf, "reasons": ["inside same-direction HTF POI x"],
+                                                "htf_bias": bias}}
+
+
+def test_selection_view_states():
+    from app.services.strategy.engine import Selection, _selection_view
+
+    a = _sel_cand("A", score=70)
+    b = _sel_cand("B", sid="sr_reversal", direction="bearish", score=55)
+    ct = _sel_cand("C", sid="liquidity_sweep_reversal", score=80, htf="QUALIFIED_COUNTERTREND")
+    blocked = _sel_cand("D", eligible=False, blockers=["HTF OPPOSING_HTF_POI: inside opposing HTF zone"])
+    sel = Selection("T", [a, b, ct, blocked], a, [], None, "2026-12-01T00:00:00+00:00")
+    v = _selection_view(sel, {"state": "WAITING_CONFIRMATION", "entry_valid": False})
+    check("one PRIMARY with the engine's own ranking explained; entry validity is separate",
+          v["status"] == "PRIMARY" and v["primary_key"] == "A" and v["entry_valid"] is False
+          and v["lifecycle_state"] == "WAITING_CONFIRMATION" and v["why_selected"][0].startswith("ranked first of 3"), v)
+    alts = {x["key"]: x for x in v["alternatives"]}
+    check("alternatives: eligible non-selected setups, with why they are secondary",
+          set(alts) == {"B", "C"} and "lower score (55 vs 70)" in alts["B"]["why_secondary"]
+          and "counter-trend" in alts["C"]["why_secondary"], alts)
+    check("an opposite-direction alternative marks the selection as contested",
+          v["contested"] is True and alts["B"]["opposite_direction"] is True)
+    check("blocked setups are listed as NOT_ELIGIBLE with their blocker, never as alternatives",
+          v["not_eligible"][0]["key"] == "D" and v["not_eligible"][0]["blocker"].startswith("HTF OPPOSING"))
+    check("learning text comes from the strategy catalog (no invented explanation)",
+          v["learning"]["what"] and v["learning"]["invalidation"])
+    kept = _sel_cand("K", score=50)
+    strong = _sel_cand("S", sid="sr_reversal", score=60)
+    v2 = _selection_view(Selection("T", [kept, strong], kept, [], None, None), {"state": "WATCH"})
+    s2 = v2["alternatives"][0]
+    check("a higher-ranked challenger kept secondary by hysteresis says so and what would switch",
+          "switching needs" in s2["why_secondary"] and "invalidated or expires" in s2["could_become_primary"]
+          and v2["why_selected"][0].startswith("active setup kept"), v2)
+    none = _selection_view(Selection("T", [blocked], None, [], None, None), {"state": None, "entry_valid": False})
+    check("no eligible strategy -> NO_ACTIVE_STRATEGY (never forced)", none["status"] == "NO_ACTIVE_STRATEGY"
+          and none["primary_key"] is None and none["alternatives"] == [], none)
+    mixed = _selection_view(Selection("T", [_sel_cand("M", eligible=False, bias="conflicted")], None, [], None, None),
+                            {"state": None})
+    check("no eligible strategy while HTF structure conflicts -> MIXED", mixed["status"] == "MIXED", mixed)
+
+
+# ============================================ chronology & candle evidence (D)
+def test_zone_formed_time_per_type():
+    from app.services.strategy.candidates import zone_formed_time
+
+    p = lambda t, tf="M5", **k: {"type": t, "timeframe": tf, "time": "2026-11-29T23:55:00+00:00", **k}  # noqa: E731
+    check("S&D zone exists after base + impulse close (2 bars)",
+          zone_formed_time(None, p("SUPPLY_ZONE")) == "2026-11-30T00:05:00+00:00")
+    check("FVG exists after its third candle closes (1 bar)", zone_formed_time(None, p("FVG")) == "2026-11-30T00:00:00+00:00")
+    check("S/R level exists after the newest swing is fractal-confirmed (3 bars + its own)",
+          zone_formed_time(None, p("SUPPORT", "M15")) == "2026-11-30T00:55:00+00:00")
+    check("order block exists after its validating break closed",
+          zone_formed_time({"detail": {"break_time": "2026-11-30T01:00:00+00:00"}}, p("ORDER_BLOCK"))
+          == "2026-11-30T01:05:00+00:00")
+    check("unknown source time -> None (caller falls back, reported)", zone_formed_time(None, {"type": "FVG"}) is None)
+
+
+def test_lifecycle_rejects_reaction_before_zone_existed():
+    """XAU 2026-11-30: the S&D zone's own impulse candle (00:00) opens inside the
+    zone and closes below it - formation, not a reaction."""
+    cand = {"key": "k", "strategy_id": "supply_demand_reaction", "direction": "bearish", "eligible": True,
+            "zone": {"low": 3687.157, "high": 3695.248}, "invalidation_price": 3695.248, "atr": 10.5,
+            "confirmation_tf": "M5", "timeframe": "M5", "primary": {"type": "SUPPLY_ZONE", "timeframe": "M5"},
+            "anchor_time": "2026-11-29T23:55:00+00:00", "zone_formed_time": "2026-11-30T00:05:00+00:00",
+            "confirmation_tf_status": "fresh"}
+    base = {"time_utc": "2026-11-29T23:55:00+00:00", "high": 3695.248, "low": 3687.157, "close": 3693.793}
+    impulse = {"time_utc": "2026-11-30T00:00:00+00:00", "high": 3694.9, "low": 3679.692, "close": 3682.549}
+    plan = {"action": "SELL", "status": "confirmed_needs_risk", "warnings": []}
+    state, why = lc.compute_state(cand, [base, impulse], plan, True, {"satisfied": True, "missing": []})
+    check("the zone's own impulse candle is not a reaction (WATCH, never ENTRY_VALID)",
+          state == "WATCH" and "zone formed at 2026-11-30T00:05" in why[0], (state, why))
+    react = {"time_utc": "2026-11-30T00:05:00+00:00", "high": 3690.687, "low": 3681.24, "close": 3684.628}
+    state, why = lc.compute_state(cand, [base, impulse, react], plan, True, {"satisfied": True, "missing": []})
+    check("first candle after formation trading in and closing below -> the gates decide (ENTRY_VALID here)",
+          state == "ENTRY_VALID", (state, why))
+    state, why = lc.compute_state(cand, [base, impulse, react], plan, True,
+                                  {"satisfied": False, "missing": ["no bearish BOS/CHoCH after the touch"]})
+    check("same reaction without LTF structure -> WAITING_CONFIRMATION (reaction != entry)",
+          state == "WAITING_CONFIRMATION" and any("LTF structure missing" in w for w in why), why)
+
+
+def test_candle_evidence_is_observation_only():
+    from app.services.market_data.base import Candle
+    from app.services.strategy.engine import candle_evidence
+
+    cand = {"direction": "bullish", "zone": {"low": 98.0, "high": 99.0}, "confirmation_tf": "M5",
+            "zone_formed_time": "2026-12-01T10:00:00+00:00", "timeframe": "M5", "primary": {"timeframe": "M5"}}
+    mk = lambda m, o, h, l, c: Candle(time_utc=datetime(2026, 12, 1, 10, m, tzinfo=timezone.utc),  # noqa: E731
+                                      open=o, high=h, low=l, close=c, tick_volume=1, spread=1)
+    bars = [mk(0, 100.0, 100.2, 99.4, 99.5), mk(5, 99.5, 99.6, 98.9, 99.0), mk(10, 98.95, 100.4, 98.5, 100.3)]
+    ev = candle_evidence(cand, bars)
+    check("bullish engulfing on the post-formation reaction candle in the zone is reported as aligned",
+          ev and "bullish_engulfing" in ev["aligned"] and ev["candle_time"] == "2026-12-01T10:10:00+00:00"
+          and "observation only" in ev["note"], ev)
+    early = dict(cand, zone_formed_time="2026-12-01T10:15:00+00:00")
+    check("a pattern on a candle before the zone existed is not evidence", candle_evidence(early, bars) is None)
+    away = dict(cand, zone={"low": 90.0, "high": 91.0})
+    check("a pattern away from the zone is not zone evidence", candle_evidence(away, bars) is None)
+
+
 def main():
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn) and fn.__module__ == __name__:

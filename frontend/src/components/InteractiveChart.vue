@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { getMarketCandles } from '../services/api'
 import { formatPrice, formatDateTimeUtc } from '../utils/formatters'
-import { isAnalysisStale } from '../utils/strategyView'
+import { decisionState, isAnalysisStale } from '../utils/strategyView'
 import {
   ALL_TYPES,
   CATEGORIES,
@@ -11,6 +11,7 @@ import {
   PRESETS,
   STALE_AFTER_MS,
   TIMEFRAMES,
+  activeStrategyContext,
   allOverlays,
   applyKeyLevelZones,
   applyOverlayPayload,
@@ -26,6 +27,7 @@ import {
   resetForSymbol,
   saveLayerPrefs,
   sourceOf,
+  strategyRole,
   tfRank,
   toggleHidden,
   visibleOverlays,
@@ -108,12 +110,18 @@ const props = defineProps({
     type: Object,
     default: null,
   },
+  // Strategy engine output (same response): selection + lifecycle state for
+  // the projection area. Display only.
+  strategy: {
+    type: Object,
+    default: null,
+  },
 })
 
 // Candles loaded per timeframe; the viewport shows a window of them.
 const CANDLE_COUNT = 300
 const DEFAULT_VISIBLE = 80
-const FUTURE_BARS = 10 // scenario reference space after the last candle (only when a scenario is in view)
+const FUTURE_BARS = 10 // projection space after the last candle (live edge only)
 
 // Chart workspace palette (mandatory). Bullish = soft white, bearish =
 // midnight blue violet on a dark navy canvas. #30265F is used for bodies and
@@ -341,6 +349,26 @@ function highlightRead(line) {
 // ---------------------------------------------------------------------------
 // Object Manager: real objects only (engine, key-level zones, AI annotations)
 // ---------------------------------------------------------------------------
+const activeStrategy = computed(() => {
+  void chartStore.engine // reactive dependency
+  return activeStrategyContext()
+})
+
+// Why an object is (not) on the chart: user hide, strategy profile, lifecycle.
+function presentationOf(o, drawn) {
+  if (chartStore.hiddenIds.includes(o.id)) return 'hidden by you'
+  if (o.status === 'invalidated') return 'invalidated'
+  if (o.status === 'expired') return 'expired'
+  if (HISTORICAL_STATUSES.has(o.status)) return 'historical'
+  const role = strategyRole(o, activeStrategy.value)
+  if (role === 'hidden') return layerPrefs.value.strategyFocus !== false ? 'hidden by strategy profile' : 'outside strategy profile'
+  if (role === 'evidence') return 'strategy evidence'
+  if (role === 'primary') return drawn ? 'relevant' : 'relevant (layer off)'
+  if (role === 'supporting') return 'supporting context'
+  if (role === 'secondary') return 'subdued (not used by strategy)'
+  return drawn ? 'drawn' : 'not drawn'
+}
+
 const managerGroups = computed(() => {
   const drawnIds = new Set(
     visibleOverlays(activeTf.value, layerPrefs.value, visibleRange.value).map((v) => v.overlay.id)
@@ -357,6 +385,7 @@ const managerGroups = computed(() => {
     .map((o) => ({
       o, type: overlayType(o), source: sourceOf(o),
       drawn: drawnIds.has(o.id), hidden: chartStore.hiddenIds.includes(o.id),
+      presentation: presentationOf(o, drawnIds.has(o.id)),
     }))
   return CATEGORIES.map((c) => ({
     ...c,
@@ -636,12 +665,14 @@ function renderChart() {
   const chartMin = priceView.value ? priceView.value.min : scale.min
   const chartMax = priceView.value ? priceView.value.max : scale.max
   const adjustedRange = chartMax - chartMin
-  // Reference space after the last candle only when a scenario trigger lies in
-  // the visible price range (no empty projection area otherwise).
+  // Projection space: FUTURE_BARS empty bar slots after the last candle at the
+  // live edge (no candles are drawn there; times are extrapolated by the bar
+  // duration). Conditional scenarios use it; when none is drawn it carries the
+  // strategy state. Panned into history: no projection space (as before).
   const scenarioInView = followingLatest && Boolean(layerPrefs.value.byTf[activeTf.value]?.scenario)
     && Object.values(chartStore.derived).some((o) => o.kind === 'scenario'
       && o.points?.[1]?.price >= chartMin && o.points[1].price <= chartMax)
-  const future = scenarioInView ? FUTURE_BARS : 0
+  const future = followingLatest ? FUTURE_BARS : 0
 
   function getY(price) {
     return padding.top + chartHeight - ((price - chartMin) / adjustedRange) * chartHeight
@@ -793,6 +824,7 @@ function renderChart() {
   }
 
   drawOverlays(geom, overlays, 'over')
+  drawProjectionStatus(geom, scenarioInView)
 
   // Crosshair
   if (mousePos.value.x >= padding.left && mousePos.value.x <= width - padding.right) {
@@ -833,6 +865,47 @@ function renderChart() {
 // the last candle are extrapolated by the bar duration (projection space).
 function indexToX(geom, idx) {
   return geom.padding.left + (idx - geom.start) * geom.candleSpacing + geom.candleSpacing / 2
+}
+
+// Projection area (after the last candle, live edge only): a faint boundary
+// marks where observed data ends. When no conditional scenario is drawn there,
+// it states the engine's decision instead (NO ACTIVE STRATEGY / MIXED / the
+// strategy's lifecycle state) - never a path, never a price level.
+function drawProjectionStatus(geom, scenarioDrawn) {
+  if (!geom.future) return
+  const { ctx, padding, height, width } = geom
+  const x0 = geom.padding.left + geom.candleList.length * geom.candleSpacing
+  const right = width - padding.right
+  if (right - x0 < 24) return
+  ctx.save()
+  ctx.strokeStyle = PALETTE.axisText
+  ctx.globalAlpha = 0.25
+  ctx.setLineDash([2, 4])
+  ctx.beginPath()
+  ctx.moveTo(x0, padding.top)
+  ctx.lineTo(x0, height - padding.bottom)
+  ctx.stroke()
+  ctx.setLineDash([])
+  ctx.globalAlpha = 0.55
+  ctx.fillStyle = PALETTE.axisText
+  ctx.font = '8px monospace'
+  ctx.textAlign = 'left'
+  ctx.fillText('PROJECTION · CONDITIONAL', x0 + 4, padding.top + 10)
+  if (!scenarioDrawn) {
+    const d = decisionState(props.strategy, props.tradePlan)
+    const maxChars = Math.max(6, Math.floor((right - x0 - 8) / 5.4))
+    const lines = [d.title, d.strategy ? `${d.strategy}${d.direction ? ` ${d.direction}` : ''}` : '', d.detail]
+      .filter(Boolean)
+      .map((t) => (t.length > maxChars ? `${t.slice(0, maxChars - 1)}…` : t))
+    ctx.globalAlpha = 0.85
+    ctx.font = 'bold 9px monospace'
+    lines.forEach((t, i) => {
+      if (i === 1) ctx.font = '9px monospace'
+      if (i === 2) { ctx.font = '8px monospace'; ctx.globalAlpha = 0.6 }
+      ctx.fillText(t, x0 + 4, padding.top + 26 + i * 12)
+    })
+  }
+  ctx.restore()
 }
 
 function timeToX(geom, iso) {
@@ -1530,7 +1603,13 @@ function drawOverlays(geom, items, phase) {
   if (phase === 'under') {
     const last = geom.allCandles[geom.allCandles.length - 1]
     geom.emphasis = assignEmphasis(items, { currentPrice: last?.close })
-    for (const it of items) it.emph = geom.emphasis.get(it.overlay.id)
+    for (const it of items) {
+      it.emph = geom.emphasis.get(it.overlay.id)
+      // Strategy profile (presentation only): the active strategy's own
+      // evidence is primary; objects outside its profile are subdued.
+      if (it.role === 'secondary' && it.emph !== 'historical') it.emph = 'historical'
+      else if (it.role === 'evidence' && !HISTORICAL_STATUSES.has(it.overlay.status)) it.emph = 'primary'
+    }
     geom.consolidated = new Set()
     if (tfPrefs.value.confluence) {
       const groups = buildConfluence(items, overlayType)
@@ -1906,6 +1985,14 @@ onUnmounted(() => {
         <input type="checkbox" :checked="layerPrefs.relevantOnly" @change="setOption('relevantOnly', $event.target.checked)" />
         Relevant only
       </label>
+      <label
+        class="overlay-chip"
+        :class="{ on: layerPrefs.strategyFocus !== false }"
+        :title="activeStrategy ? `Strategy focus: ${activeStrategy.strategyId.replace(/_/g, ' ')} profile - its evidence emphasised, unrelated objects subdued, unrelated context zones hidden (all stay in Object Manager). Your layer toggles always win.` : 'Strategy focus: no active strategy, nothing is filtered'"
+      >
+        <input type="checkbox" :checked="layerPrefs.strategyFocus !== false" @change="setOption('strategyFocus', $event.target.checked)" />
+        Strategy focus
+      </label>
       <span class="overlay-actions">
         <button class="btn btn-secondary btn-sm" title="Show every object type on this timeframe" @click="setAllLayers(true)">Show All</button>
         <button class="btn btn-secondary btn-sm" title="Hide every object type on this timeframe" @click="setAllLayers(false)">Hide All</button>
@@ -2026,13 +2113,13 @@ onUnmounted(() => {
               {{ r.o.name }}
             </span>
             <span class="badge badge-neutral badge-sm">{{ r.o.timeframe }}</span>
-            <span class="text-xs text-muted">{{ r.o.status }} · {{ r.source }}</span>
+            <span class="text-xs text-muted">{{ r.o.status }} · {{ r.source }} · {{ r.presentation }}</span>
             <span class="text-xs font-mono">{{ objectPrice(r.o) }}</span>
             <span class="text-xs text-muted">{{ objectTime(r.o) }}</span>
             <button class="btn btn-secondary btn-sm obj-go" title="Switch to its timeframe and highlight it" @click="focusObject(r.o)">Show</button>
           </div>
         </div>
-        <div class="text-xs text-muted">Greyed rows are detected but not drawn with the current layer/relevance settings.</div>
+        <div class="text-xs text-muted">Greyed rows are detected but not drawn with the current layer/relevance/strategy-focus settings. "Show" draws any of them.</div>
       </div>
     </div>
 

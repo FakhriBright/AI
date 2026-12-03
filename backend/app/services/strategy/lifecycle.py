@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.services.strategy.candidates import bars_between
+from app.services.strategy.ltf_confirmation import _utc, zone_formed_time
 
 STATES = (
     "WATCH", "APPROACHING", "IN_ZONE", "WAITING_CONFIRMATION",
@@ -86,6 +87,14 @@ def _touches(candle: tuple[float, float, float] | None, low: float, high: float)
     return candle is not None and candle[1] <= high and candle[0] >= low
 
 
+def _opened_before(candle: Any, moment: Any) -> bool:
+    """True when the candle's open time is before `moment` (unknown time: True,
+    an undated candle is never accepted as a post-formation interaction)."""
+    raw = candle.get("time_utc") if isinstance(candle, dict) else getattr(candle, "time_utc", None)
+    opened = _utc(raw)
+    return opened is None or opened < moment
+
+
 def rejection_confirmed(direction: str, low: float, high: float, candle: Any) -> bool:
     """The strategy confirmation rule (same rule as confirmation.py
     `_confirm_rejection` with trigger = zone top / bottom)."""
@@ -121,6 +130,16 @@ def compute_state(
 
     if (d == "bullish" and last[2] < inv) or (d == "bearish" and last[2] > inv):
         return "INVALIDATED", [f"closed candle {_p(last[2])} beyond the invalidation {_p(inv)}"]
+
+    # Chronology: the zone must exist before a candle can touch or react to it
+    # (a S&D zone's own impulse candle opens inside it and closes beyond it -
+    # that is its formation, not a reaction).
+    formed = zone_formed_time(candidate)
+    if formed is not None:
+        if _opened_before(candles[-1], formed):
+            return "WATCH", [f"zone formed at {formed.isoformat()}; waiting for the first interaction after it"]
+        if prev is not None and _opened_before(candles[-2], formed):
+            prev = None
 
     if rejection_confirmed(d, low, high, candles[-1]):
         blockers = []

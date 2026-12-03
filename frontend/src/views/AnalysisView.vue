@@ -69,6 +69,7 @@ const emit = defineEmits(['retry'])
       :market-bias="analysisData?.market_bias"
       :scenarios="analysisData?.scenarios"
       :multi-timeframe="analysisData?.multi_timeframe"
+      :strategy="analysisData?.strategy"
     />
 
     <!-- Single Coherent Trade Plan Module -->

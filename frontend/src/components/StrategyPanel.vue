@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { engineText, formatPrice } from '../utils/formatters'
-import { evidenceLabel, uniqueIds } from '../utils/strategyView'
+import { decisionState, evidenceLabel, isEntryValid, uniqueIds } from '../utils/strategyView'
 
 // Adaptive strategy engine output (GET /analysis -> strategy, intelligence).
 // Display only: nothing is selected, scored or computed here.
@@ -41,6 +41,22 @@ const time = (iso) => (iso ? String(iso).slice(5, 16).replace('T', ' ') : '')
 
 // Entry only when the lifecycle is ENTRY_VALID AND the plan action is BUY/SELL (engine).
 const entryReady = computed(() => life.value.state === 'ENTRY_VALID' && ['BUY', 'SELL'].includes(props.tradePlan?.action))
+
+// Market decision (engine selection view; nothing re-ranked here).
+const selection = computed(() => s.value.selection || null)
+const decision = computed(() => decisionState(props.strategy, props.tradePlan))
+const DECISION_CLS = { PRIMARY: 'badge-info', NO_ACTIVE_STRATEGY: 'badge-neutral', MIXED: 'badge-warning' }
+const waitingFor = computed(() => {
+  if (!active.value || isEntryValid(props.tradePlan)) return []
+  const out = [...(life.value.reasons || [])]
+  for (const m of life.value.confirmation_evidence?.missing || []) {
+    if (!out.some((r) => r.includes(m))) out.push(`LTF: ${m}`)
+  }
+  return out.slice(0, 4)
+})
+const candleEv = computed(() => life.value.candle_evidence || null)
+const plan = computed(() => props.tradePlan || {})
+const planRr = computed(() => plan.value.rr_net ?? plan.value.rr_ratio)
 </script>
 
 <template>
@@ -57,6 +73,65 @@ const entryReady = computed(() => life.value.state === 'ENTRY_VALID' && ['BUY', 
       <div v-if="!strategy" class="text-xs text-muted">Strategy engine output not available.</div>
 
       <template v-else>
+        <!-- Market decision: selection status, why, what next, invalidation, plan -->
+        <div class="sp-decision">
+          <div class="sp-title-row">
+            <span class="badge" :class="DECISION_CLS[decision.status] || 'badge-neutral'">{{ decision.status === 'PRIMARY' ? 'PRIMARY STRATEGY' : decision.title }}</span>
+            <strong v-if="decision.status === 'PRIMARY'">{{ decision.title }}</strong>
+            <span v-if="selection?.counts" class="text-xs text-muted">
+              {{ selection.counts.eligible }} eligible of {{ selection.counts.evaluated }} evaluated setups
+            </span>
+          </div>
+          <div v-if="decision.status !== 'PRIMARY'" class="text-xs text-amber sp-gap">{{ decision.detail }}</div>
+          <div v-if="selection?.contested" class="text-xs text-amber sp-gap">
+            An eligible setup in the opposite direction exists (see alternatives): the market is not one-sided.
+          </div>
+          <div v-if="active && selection?.learning" class="text-xs sp-gap">
+            <span class="rule-label">What this strategy means</span>
+            <div class="text-muted">{{ selection.learning.what }}</div>
+          </div>
+          <div v-if="selection?.why_selected?.length" class="sp-reasons text-xs">
+            <span class="rule-label">Why selected</span>
+            <ul><li v-for="w in selection.why_selected" :key="w">{{ w }}</li></ul>
+          </div>
+          <div v-if="waitingFor.length" class="sp-reasons text-xs">
+            <span class="rule-label">Waiting for</span>
+            <ul><li v-for="w in waitingFor" :key="w">{{ w }}</li></ul>
+          </div>
+          <div v-if="candleEv && (candleEv.aligned.length || candleEv.opposed.length)" class="text-xs sp-gap">
+            <span class="rule-label">Candle evidence ({{ candleEv.timeframe }} {{ time(candleEv.candle_time) }})</span>
+            <span v-if="candleEv.aligned.length" class="text-green"> {{ candleEv.aligned.map(human).join(', ') }}</span>
+            <span v-if="candleEv.opposed.length" class="text-red"> · against: {{ candleEv.opposed.map(human).join(', ') }}</span>
+            <span class="text-muted"> · {{ candleEv.note }}</span>
+          </div>
+          <div v-if="active" class="text-xs sp-gap">
+            <span class="rule-label">Invalidates the thesis</span>
+            {{ active.rules?.invalidation }}
+            <span class="font-mono text-red"> ({{ price(active.invalidation_price) }})</span>
+          </div>
+          <div class="text-xs sp-gap">
+            <span class="rule-label">Trade Plan</span>
+            <span class="font-mono">
+              {{ plan.action || 'WAIT' }} · {{ human(plan.status || 'waiting') }}
+              <template v-if="plan.entry_price != null"> · E {{ price(plan.entry_price) }}</template>
+              <template v-if="plan.stop_price != null"> · SL {{ price(plan.stop_price) }}</template>
+              <template v-if="plan.target_price != null"> · TP {{ price(plan.target_price) }}</template>
+              <template v-if="planRr != null"> · RR {{ planRr }}{{ plan.rr_net != null ? ' net' : '' }}</template>
+            </span>
+            <span class="text-muted"> (Trade Plan is the only source of levels and RR)</span>
+          </div>
+          <div v-if="selection?.alternatives?.length" class="sp-reasons text-xs">
+            <span class="rule-label">Alternatives (not selected)</span>
+            <ul>
+              <li v-for="a in selection.alternatives" :key="a.key">
+                <strong>{{ a.name }}</strong>
+                <span :class="a.direction === 'bullish' ? 'text-green' : 'text-red'"> {{ a.direction }}</span>
+                {{ a.timeframe }} · score {{ a.score }} — {{ a.why_secondary }}.
+                <span class="text-muted">Could become primary if {{ a.could_become_primary }}.</span>
+              </li>
+            </ul>
+          </div>
+        </div>
         <div v-if="active" class="sp-active">
           <div class="sp-title-row">
             <strong>{{ active.name }}</strong>
@@ -138,7 +213,7 @@ const entryReady = computed(() => life.value.state === 'ENTRY_VALID' && ['BUY', 
         </div>
 
         <div v-if="others.length" class="sp-candidates">
-          <span class="rule-label">Ranked alternatives</span>
+          <span class="rule-label">All ranked candidates (incl. blocked)</span>
           <table class="text-xs">
             <tr v-for="c in others" :key="c.key">
               <td>{{ c.name }}</td>
@@ -200,8 +275,15 @@ const entryReady = computed(() => life.value.state === 'ENTRY_VALID' && ['BUY', 
 .sp-mtf,
 .sp-candidates,
 .sp-alerts,
-.sp-rules {
+.sp-rules,
+.sp-gap {
   margin-top: 10px;
+}
+
+.sp-decision {
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border-main);
 }
 
 .sp-reasons ul,

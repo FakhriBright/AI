@@ -376,10 +376,96 @@ function inRange(o, range) {
  */
 const STRUCTURE_TYPES = new Set(['HH', 'HL', 'LH', 'LL', 'swing', 'bos', 'choch', 'ext_swing', 'ext_bos', 'ext_choch'])
 
+// ---------------------------------------------------------------------------
+// Strategy visualization profiles (presentation only; never a detection).
+//
+// The active strategy (engine: the strategy-layer zone overlay, meta.strategy_id
+// and meta.evidence_for) picks a profile:
+//   primary ..... object types the strategy's rules are built on (catalog
+//                 required evidence + its confirmation structure)
+//   supporting .. useful context for that strategy
+//   hidden ...... context zones not used by the strategy (FOCUS_HIDE types not
+//                 in primary/supporting) - hidden only while "Strategy focus" is on
+//   secondary ... everything else: drawn, subdued
+// The strategy's own evidence objects (evidence_for ids) are role 'evidence'
+// (always drawn when their type is on, primary emphasis).
+// Precedence: Object Manager hide > per-timeframe layer toggles / HTF toggles
+// (the profile never re-enables a type the user switched off) > strategy
+// profile > preset defaults. No active strategy -> no profile (unchanged view).
+// ---------------------------------------------------------------------------
+const SWINGS = ['HH', 'HL', 'LH', 'LL']
+export const STRATEGY_PROFILES = {
+  breakout_continuation: { primary: ['bos', 'ext_bos', 'support', 'resistance'],
+    supporting: ['choch', 'ext_choch', 'bsl', 'ssl', 'sweep', ...SWINGS] },
+  sr_reversal: { primary: ['support', 'resistance', 'choch', 'sweep'],
+    supporting: ['bsl', 'ssl', 'eqh', 'eql', 'bos', 'ext_bos', 'ext_choch', ...SWINGS] },
+  supply_demand_reaction: { primary: ['supply', 'demand', 'bos', 'choch'],
+    supporting: ['ext_bos', 'ext_choch', 'bsl', 'ssl', ...SWINGS] },
+  liquidity_sweep_reversal: { primary: ['sweep', 'bsl', 'ssl', 'choch'],
+    supporting: ['eqh', 'eql', 'fvg', 'ob', 'bos', 'ext_choch', ...SWINGS] },
+  fvg_ob_retracement: { primary: ['fvg', 'ob', 'bos', 'choch'],
+    supporting: ['premium', 'discount', 'eq', 'ext_bos', 'ext_choch', 'bsl', 'ssl', ...SWINGS] },
+  range_trading: { primary: ['premium', 'discount', 'eq', 'bsl', 'ssl', 'eqh', 'eql'],
+    supporting: ['support', 'resistance', 'sweep', ...SWINGS] },
+  volatility_expansion: { primary: ['fvg', 'bos', 'ext_bos'],
+    supporting: ['choch', 'bsl', 'ssl', 'sweep', ...SWINGS] },
+  market_structure_reversal: { primary: ['choch', 'ext_choch', 'sweep', ...SWINGS],
+    supporting: ['bos', 'ext_bos', 'bsl', 'ssl', 'fvg', 'ob'] },
+}
+const FOCUS_HIDE = new Set(['fvg', 'ob', 'supply', 'demand', 'premium', 'discount', 'eq', 'eqh', 'eql', 'trendline'])
+const SYSTEM_TYPES = new Set(['strategy', 'plan', 'scenario'])
+
+/** The active strategy as the engine drew it (null when none). */
+export function activeStrategyContext() {
+  const zone = Object.values(chartStore.engine).find((o) => o.id.includes(':MTF:strategy:zone:'))
+  if (!zone?.meta?.strategy_id) return null
+  return {
+    strategyId: zone.meta.strategy_id,
+    profile: STRATEGY_PROFILES[zone.meta.strategy_id] || null,
+    evidence: new Set(zone.meta.evidence_for || []),
+    lifecycle: zone.meta.lifecycle || null,
+  }
+}
+
+/** Evidence id (strategy/evidence.py format) of a drawn engine object, when
+ * the object carries the same source fields; null otherwise. */
+export function evidenceKeyOf(o) {
+  const type = overlayType(o)
+  const dir = o.color
+  switch (type) {
+    case 'fvg': return o.meta?.formed_time ? `${o.timeframe}:FVG:${dir}:${o.meta.formed_time}` : null
+    case 'ob': return o.time_start ? `${o.timeframe}:ORDER_BLOCK:${dir}:${o.time_start}` : null
+    case 'bos':
+    case 'choch': return o.meta?.break_time ? `${o.timeframe}:${type === 'bos' ? 'BOS' : 'CHoCH'}:${dir}:${o.meta.break_time}` : null
+    case 'sweep': return o.time_start ? `${o.timeframe}:LIQUIDITY_SWEEP:${o.id.includes(':sweep:bsl:') ? 'BSL' : 'SSL'}:${o.time_start}` : null
+    case 'bsl':
+    case 'ssl': return o.time_start ? `${o.timeframe}:LIQUIDITY_POOL:${type.toUpperCase()}:${o.time_start}` : null
+    default: return null
+  }
+}
+
+/** Presentation role of an object under the active strategy profile:
+ * 'evidence' (the strategy's own evidence object) | 'primary' | 'supporting' |
+ * 'secondary' | 'hidden', or null (no active strategy / no profile). */
+export function strategyRole(o, ctx = activeStrategyContext()) {
+  if (!ctx?.profile) return null
+  const type = overlayType(o)
+  if (SYSTEM_TYPES.has(type) || chartStore.annotations[o.id]) return 'primary'
+  if (chartStore.derived[o.id]) return 'supporting'
+  const key = evidenceKeyOf(o)
+  if (key && ctx.evidence.has(key)) return 'evidence'
+  if (ctx.profile.primary.includes(type)) return 'primary'
+  if (ctx.profile.supporting.includes(type)) return 'supporting'
+  return FOCUS_HIDE.has(type) ? 'hidden' : 'secondary'
+}
+
 export function visibleOverlays(activeTf, prefs, range = null) {
   const tfPrefs = prefs.byTf[activeTf] || {}
   const profile = tfProfile(activeTf)
   const hidden = new Set(chartStore.hiddenIds)
+  const highlighted = new Set(chartStore.highlightIds)
+  const strategyCtx = activeStrategyContext()
+  const focus = prefs.strategyFocus !== false
   const swingRank = new Map()
   const bySwingKind = {}
   for (const o of Object.values(chartStore.engine)) {
@@ -406,6 +492,9 @@ export function visibleOverlays(activeTf, prefs, range = null) {
 
     const historical = HISTORICAL_STATUSES.has(o.status)
     const rank = swingRank.get(o.id)
+    // Strategy profile (presentation): highlighted objects are never hidden.
+    const role = strategyRole(o, strategyCtx)
+    if (focus && role === 'hidden' && !highlighted.has(o.id)) continue
 
     if (own) {
       // Scenarios: primary/unranked always (when the layer is on); secondary
@@ -418,7 +507,7 @@ export function visibleOverlays(activeTf, prefs, range = null) {
         if (!LIVE_STATUSES.has(o.status) || !inRange(o, range)) continue
         if (rank !== undefined && rank >= 2) continue
       }
-      out.push({ overlay: o, htf: false, type, swingRank: rank })
+      out.push({ overlay: o, htf: false, type, swingRank: rank, role })
       continue
     }
 
@@ -432,7 +521,7 @@ export function visibleOverlays(activeTf, prefs, range = null) {
     const key = `${o.timeframe}:${type}`
     htfCount[key] = (htfCount[key] || 0) + 1
     if (htfCount[key] > 2) continue
-    out.push({ overlay: o, htf: true, type, swingRank: rank })
+    out.push({ overlay: o, htf: true, type, swingRank: rank, role })
   }
   return out
 }
@@ -508,6 +597,9 @@ export function presetPrefs(name) {
   return {
     version: 2, preset: name, byTf,
     relevantOnly: p.relevantOnly, showHistory: p.showHistory, labels: p.labels, htf: { ...p.htf },
+    // Strategy focus: the active strategy's profile hides unrelated context
+    // zones (user setting; Deep Analysis shows everything).
+    strategyFocus: name !== 'full',
   }
 }
 

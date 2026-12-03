@@ -39,6 +39,7 @@ from app.services.strategy import lifecycle as lc
 from app.services.strategy.candidates import CONFIRMATION_TF, build_candidates, rank_key
 from app.services.strategy.catalog import BY_ID, UNSUPPORTED_IDS, catalog_summary
 from app.services.strategy.ltf_confirmation import evaluate as ltf_evaluate
+from app.services.strategy.ltf_confirmation import zone_formed_time as ltf_zone_formed_time
 
 SWITCH_MARGIN = 15
 
@@ -258,7 +259,122 @@ def _compact(c: dict[str, Any], digits: int | None = None) -> dict[str, Any]:
         "invalidation_price": _px(c["invalidation_price"], digits), "distance_atr": c["distance_atr"],
         "regime": c["regime"],
         "primary": {k: c["primary"].get(k) for k in ("id", "type", "status", "freshness_bars", "time")},
+        "zone_formed_time": c.get("zone_formed_time"),
         "blockers": c["blockers"][:3],
+    }
+
+
+MAX_ALTERNATIVES = 3
+
+
+def _why_secondary(alt: dict[str, Any], chosen: dict[str, Any]) -> tuple[str, str]:
+    """(why the alternative is not primary, what could make it primary), from
+    the engine's own ranking (rank_key) and switching rule only."""
+    margin = f"its score exceeds the active setup's by >= {SWITCH_MARGIN} with evidence newer than the active selection"
+    if rank_key(alt) < rank_key(chosen):
+        return (f"ranks higher now (score {alt['score']} vs {chosen['score']}) but the active setup is kept: "
+                f"switching needs a >= {SWITCH_MARGIN}-point lead and newer evidence (no flip-flopping)",
+                f"the active setup is invalidated or expires, or {margin}")
+    alt_ct = (alt.get("htf") or {}).get("state") == "QUALIFIED_COUNTERTREND"
+    if alt_ct and (chosen.get("htf") or {}).get("state") != "QUALIFIED_COUNTERTREND":
+        why = "counter-trend to the HTF bias; HTF-aligned setups rank first"
+    elif alt["score"] < chosen["score"]:
+        why = f"lower score ({alt['score']} vs {chosen['score']})"
+    else:
+        why = "same score; older evidence or farther from price (tie-break)"
+    return why, f"the active setup is invalidated or expires, or {margin}"
+
+
+def _selection_view(selection: Selection, lifecycle: dict[str, Any]) -> dict[str, Any]:
+    """Primary / alternatives / no-active view of THIS selection (engine data
+    only; no new score). The selected strategy and entry validity are separate:
+    `entry_valid` is the lifecycle's, never implied by status PRIMARY."""
+    c = selection.chosen
+    eligible = [x for x in sorted(selection.candidates, key=rank_key) if x["eligible"]]
+    blocked = [x for x in sorted(selection.candidates, key=rank_key) if not x["eligible"]]
+    htf_bias = next(((x.get("htf") or {}).get("htf_bias") for x in selection.candidates if x.get("htf")), None)
+    out: dict[str, Any] = {
+        "entry_valid": bool(lifecycle.get("entry_valid")),
+        "lifecycle_state": lifecycle.get("state"),
+        "counts": {"evaluated": len(selection.candidates), "eligible": len(eligible)},
+        "not_eligible": [{"key": x["key"], "name": x["name"], "direction": x["direction"],
+                          "timeframe": x["timeframe"], "score": x["score"], "role": "NOT_ELIGIBLE",
+                          "blocker": (x["blockers"] or ["blocked"])[0]} for x in blocked[:MAX_ALTERNATIVES]],
+    }
+    if c is None:
+        conflicted = htf_bias == "conflicted"
+        out.update(
+            status="MIXED" if conflicted else "NO_ACTIVE_STRATEGY",
+            primary_key=None, alternatives=[], why_selected=[], learning=None,
+            reason=("no eligible strategy; HTF external structure is conflicted (D1 vs H4)" if conflicted
+                    else "no strategy has its required evidence, location and HTF context right now"),
+        )
+        return out
+    spec = BY_ID[c["strategy_id"]]
+    rest = [x for x in eligible if x["key"] != c["key"]]
+    why = []
+    rank = next((i for i, x in enumerate(eligible) if x["key"] == c["key"]), None)
+    if rank == 0:
+        why.append(f"ranked first of {len(eligible)} eligible setup(s) (score {c['score']}"
+                   + (f"; next {rest[0]['name']} {rest[0]['score']})" if rest else ")"))
+    else:
+        why.append(f"active setup kept (selected earlier; switching needs a >= {SWITCH_MARGIN}-point lead "
+                   "and newer evidence)")
+    htf = c.get("htf") or {}
+    if htf.get("state"):
+        why.append(f"HTF gate {htf['state']}: {(htf.get('reasons') or [''])[0]}")
+    why.append(f"{c['timeframe']} regime {c['regime']}"
+               + (" (preferred by this strategy)" if c["regime"] in spec.preferred_regimes else ""))
+    for k, v in (c.get("score_breakdown") or {}).items():
+        if k != "base" and v:
+            why.append(f"score {k.replace('_', ' ')} {v:+d}")
+    alts = []
+    for x in rest[:MAX_ALTERNATIVES]:
+        w, could = _why_secondary(x, c)
+        alts.append({"key": x["key"], "name": x["name"], "strategy_id": x["strategy_id"], "direction": x["direction"],
+                     "timeframe": x["timeframe"], "score": x["score"], "role": "ALTERNATIVE",
+                     "opposite_direction": x["direction"] != c["direction"],
+                     "why_secondary": w, "could_become_primary": could})
+    out.update(
+        status="PRIMARY", primary_key=c["key"], alternatives=alts, why_selected=why,
+        reason=f"{c['name']} {c['direction']} on {c['timeframe']} has its required evidence, location and HTF context",
+        contested=any(a["opposite_direction"] for a in alts),
+        learning={"what": spec.activation, "confirmation": spec.confirmation,
+                  "entry": spec.entry_criteria, "invalidation": spec.invalidation, "expiry": spec.expiry},
+    )
+    return out
+
+
+def candle_evidence(candidate: dict[str, Any], candles: list[Any]) -> dict[str, Any] | None:
+    """Candle patterns (technical/candlestick_patterns.py, existing detector) on
+    the latest CLOSED confirmation candle when it interacted with the zone
+    after the zone formed. Observation only: never a gate, never an entry."""
+    from app.services.strategy.lifecycle import _candle, _opened_before, _touches
+    from app.services.technical.candlestick_patterns import detect_patterns
+
+    if not candles:
+        return None
+    last = _candle(candles[-1])
+    zone = candidate.get("zone") or {}
+    lo, hi = zone.get("low"), zone.get("high")
+    formed = ltf_zone_formed_time(candidate)
+    if last is None or lo is None or hi is None or not _touches(last, lo, hi):
+        return None
+    if formed is not None and _opened_before(candles[-1], formed):
+        return None
+    try:
+        found = detect_patterns(list(candles[-3:]), at_zone=True)
+    except Exception:  # noqa: BLE001 - candles without OHLC attributes
+        return None
+    d = candidate["direction"]
+    raw = candles[-1]
+    t = raw.get("time_utc") if isinstance(raw, dict) else getattr(raw, "time_utc", None)
+    return {
+        "timeframe": candidate.get("confirmation_tf"), "candle_time": _iso(t),
+        "aligned": [p.name for p in found if p.direction == d],
+        "opposed": [p.name for p in found if p.direction not in (d, "neutral")],
+        "neutral": [p.name for p in found if p.direction == "neutral"],
+        "note": "pattern = observation only; entry needs the strategy confirmation + Trade Plan",
     }
 
 
@@ -313,6 +429,7 @@ def finalize(
             "bars_in_setup": lc.bars_since((mem or {}).get("since_bar"), bar, c["timeframe"]) if bar else None,
             "expiry_bars": c["expiry_bars"],
             "confirmation_evidence": structure,
+            "candle_evidence": candle_evidence(c, candles),
             "htf": c.get("htf"),
         }
         if state in lc.TERMINAL:
@@ -348,6 +465,8 @@ def finalize(
         "mode": MODE,
         "active": active,
         "lifecycle": lifecycle,
+        # Primary / alternatives / NO_ACTIVE_STRATEGY / MIXED (additive key).
+        "selection": _selection_view(selection, lifecycle),
         "candidates": [_compact(x, digits) for x in sorted(selection.candidates, key=rank_key)[:MAX_CANDIDATES_OUT]],
         "candidate_counts": {
             "total": len(selection.candidates),
