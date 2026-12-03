@@ -591,9 +591,11 @@ export function buildMarketRead({
   // A. Direction and plan state (engine values only)
   const direction = normDirection(marketBias?.overall) || 'neutral'
   const conflicts = marketBias?.conflicts || []
+  // "BIAS" in every variant: MIXED alone would read like the strategy
+  // selection state MIXED (no active strategy).
   const headline = {
     bullish: 'BULLISH BIAS', bearish: 'BEARISH BIAS',
-    mixed: conflicts.length ? 'MIXED · TIMEFRAMES CONFLICT' : 'MIXED', neutral: 'NEUTRAL / RANGING',
+    mixed: conflicts.length ? 'MIXED BIAS · TF CONFLICT' : 'MIXED BIAS', neutral: 'NEUTRAL BIAS',
   }[direction]
   const planStatus = String(tradePlan?.status || '').toLowerCase()
   const state = stale ? 'stale' : planStatus || (scenario?.trigger_confirmed ? 'triggered' : 'waiting')

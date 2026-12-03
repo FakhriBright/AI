@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { getMarketCandles } from '../services/api'
 import { formatPrice, formatDateTimeUtc } from '../utils/formatters'
-import { decisionState, isAnalysisStale } from '../utils/strategyView'
+import { decisionState, isAnalysisStale, wrapWords } from '../utils/strategyView'
 import {
   ALL_TYPES,
   CATEGORIES,
@@ -121,7 +121,7 @@ const props = defineProps({
 // Candles loaded per timeframe; the viewport shows a window of them.
 const CANDLE_COUNT = 300
 const DEFAULT_VISIBLE = 80
-const FUTURE_BARS = 10 // projection space after the last candle (live edge only)
+const FUTURE_BARS = 14 // projection space after the last candle (live edge only)
 
 // Chart workspace palette (mandatory). Bullish = soft white, bearish =
 // midnight blue violet on a dark navy canvas. #30265F is used for bodies and
@@ -340,6 +340,24 @@ const marketRead = computed(() => buildMarketRead({
   stale: isStale.value,
   fmt: fmtPrice,
 }))
+
+// Header state = the same decision the Strategy panel shows (selection +
+// lifecycle; ENTRY VALID only with the Trade Plan's BUY/SELL). Falls back to
+// the Trade Plan status when no strategy payload exists.
+const headerState = computed(() => {
+  if (isStale.value) return { text: 'ANALYSIS STALE', cls: 'stale', tooltip: 'Analysis older than the newest candles' }
+  if (!props.strategy) {
+    return { text: marketRead.value?.stateText || '', cls: marketRead.value?.state || 'waiting',
+      tooltip: 'Trade plan status (engine); a setup is never shown as ready before the engine says so' }
+  }
+  const d = decisionState(props.strategy, props.tradePlan)
+  return {
+    text: d.title,
+    cls: d.tone === 'entry' ? 'ready_for_manual_review' : d.status === 'PRIMARY' ? 'waiting' : 'stale',
+    tooltip: [d.strategy && `${d.strategy} ${d.direction}`, d.detail, `Trade Plan: ${props.tradePlan?.action || 'WAIT'} · ${props.tradePlan?.status || 'waiting'}`]
+      .filter(Boolean).join('\n'),
+  }
+})
 
 function highlightRead(line) {
   if (!line.ids?.length) return
@@ -823,8 +841,10 @@ function renderChart() {
     geom.reserved.push({ l: width - padding.right - 70, r: width - padding.right, t: yp - 7, b: yp + 7 })
   }
 
+  const projection = projectionBlock(geom, scenarioInView)
+  if (projection) geom.reserved.push(projection.rect)
   drawOverlays(geom, overlays, 'over')
-  drawProjectionStatus(geom, scenarioInView)
+  drawProjectionStatus(geom, projection)
 
   // Crosshair
   if (mousePos.value.x >= padding.left && mousePos.value.x <= width - padding.right) {
@@ -867,16 +887,33 @@ function indexToX(geom, idx) {
   return geom.padding.left + (idx - geom.start) * geom.candleSpacing + geom.candleSpacing / 2
 }
 
-// Projection area (after the last candle, live edge only): a faint boundary
-// marks where observed data ends. When no conditional scenario is drawn there,
-// it states the engine's decision instead (NO ACTIVE STRATEGY / MIXED / the
-// strategy's lifecycle state) - never a path, never a price level.
-function drawProjectionStatus(geom, scenarioDrawn) {
-  if (!geom.future) return
-  const { ctx, padding, height, width } = geom
-  const x0 = geom.padding.left + geom.candleList.length * geom.candleSpacing
+function projectionBlock(geom, scenarioDrawn) {
+  if (!geom.future) return null
+  const { padding, width } = geom
+  const x0 = padding.left + geom.candleList.length * geom.candleSpacing
   const right = width - padding.right
-  if (right - x0 < 24) return
+  if (right - x0 < 24) return null
+  const d = decisionState(props.strategy, props.tradePlan)
+  const maxChars = Math.max(6, Math.floor((right - x0 - 8) / 5.6))
+  const rows = [
+    ...wrapWords(d.title, maxChars, 3).map((text) => ({ text, font: 'bold 9px monospace', alpha: 0.9 })),
+    ...wrapWords(d.strategy ? `${d.strategy}${d.direction ? ` ${d.direction}` : ''}` : '', maxChars, 2)
+      .map((text) => ({ text, font: '9px monospace', alpha: 0.8 })),
+    // The reason only while no conditional scenario uses the space.
+    ...(scenarioDrawn ? [] : wrapWords(d.detail, maxChars, 3).map((text) => ({ text, font: '8px monospace', alpha: 0.6 }))),
+  ]
+  const b = padding.top + 18 + rows.length * 12
+  return { x0, right, rows, rect: { l: x0, r: right, t: padding.top, b } }
+}
+
+// Projection area (after the last candle, live edge only): a faint boundary
+// marks where observed data ends; the top states the engine's decision
+// (NO ACTIVE STRATEGY / MIXED / the strategy's lifecycle state) - never a
+// path, never a price level. Its rectangle is reserved before labels are laid out.
+function drawProjectionStatus(geom, block) {
+  if (!block) return
+  const { ctx, padding, height } = geom
+  const { x0 } = block
   ctx.save()
   ctx.strokeStyle = PALETTE.axisText
   ctx.globalAlpha = 0.25
@@ -891,20 +928,11 @@ function drawProjectionStatus(geom, scenarioDrawn) {
   ctx.font = '8px monospace'
   ctx.textAlign = 'left'
   ctx.fillText('PROJECTION · CONDITIONAL', x0 + 4, padding.top + 10)
-  if (!scenarioDrawn) {
-    const d = decisionState(props.strategy, props.tradePlan)
-    const maxChars = Math.max(6, Math.floor((right - x0 - 8) / 5.4))
-    const lines = [d.title, d.strategy ? `${d.strategy}${d.direction ? ` ${d.direction}` : ''}` : '', d.detail]
-      .filter(Boolean)
-      .map((t) => (t.length > maxChars ? `${t.slice(0, maxChars - 1)}…` : t))
-    ctx.globalAlpha = 0.85
-    ctx.font = 'bold 9px monospace'
-    lines.forEach((t, i) => {
-      if (i === 1) ctx.font = '9px monospace'
-      if (i === 2) { ctx.font = '8px monospace'; ctx.globalAlpha = 0.6 }
-      ctx.fillText(t, x0 + 4, padding.top + 26 + i * 12)
-    })
-  }
+  block.rows.forEach((r, i) => {
+    ctx.font = r.font
+    ctx.globalAlpha = r.alpha
+    ctx.fillText(r.text, x0 + 4, padding.top + 26 + i * 12)
+  })
   ctx.restore()
 }
 
@@ -2134,7 +2162,7 @@ onUnmounted(() => {
     <div v-if="marketRead" class="market-read text-xs">
       <div class="read-head">
         <span class="read-dir" :class="`dir-${marketRead.direction}`" title="market_bias.overall from the analysis engine">{{ marketRead.headline }}</span>
-        <span class="read-state" :class="`state-${marketRead.state}`" title="Trade plan status (engine); a setup is never shown as ready before the engine says so">{{ marketRead.stateText }}</span>
+        <span class="read-state" :class="`state-${headerState.cls}`" :title="headerState.tooltip">{{ headerState.text }}</span>
         <span class="read-tfs" title="Trend per timeframe (multi_timeframe[tf].trend)">
           <span v-for="t in marketRead.trends" :key="t.tf" class="read-tf" :class="[`dir-${t.trend}`, { active: t.active }]">
             {{ t.tf }} {{ t.trend === 'bullish' ? '▲' : t.trend === 'bearish' ? '▼' : '◆' }}

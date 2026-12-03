@@ -7,7 +7,7 @@ import {
   STRATEGY_PROFILES, activeStrategyContext, allOverlays, applyOverlayPayload, chartStore, evidenceKeyOf,
   presetPrefs, resetForSymbol, strategyRole, toggleHidden, visibleOverlays,
 } from './chartOverlays.js'
-import { decisionState } from './strategyView.js'
+import { decisionState, wrapWords } from './strategyView.js'
 
 const SYM = 'XAUUSDm'
 const T0 = '2026-12-01T10:00:00+00:00'
@@ -152,4 +152,18 @@ test('decision state: selection and entry validity are separate', () => {
   const valid = decisionState(s('ENTRY_VALID'), { action: 'BUY', lifecycle_state: 'ENTRY_VALID' })
   assert.equal(valid.title, 'ENTRY VALID')
   assert.equal(valid.tone, 'entry')
+})
+
+test('projection text wraps by words instead of cutting the state name', () => {
+  assert.deepEqual(wrapWords('WAITING FOR CONFIRMATION', 14, 3), ['WAITING FOR', 'CONFIRMATION'])
+  assert.deepEqual(wrapWords('REACTION DETECTED · WAITING FOR STRUCTURE', 18, 2), ['REACTION DETECTED', '· WAITING FOR…'])
+  assert.deepEqual(wrapWords('', 10, 2), [])
+})
+
+test('header and panel use the same decision: WATCH is never shown as waiting for confirmation', () => {
+  const st = { selection: { status: 'PRIMARY' }, active: { name: 'Liquidity Sweep Reversal', direction: 'bullish' },
+    lifecycle: { state: 'WATCH', reasons: ['closed 4.4 ATR from the zone'] } }
+  const d = decisionState(st, { action: 'WAIT', status: 'waiting' })
+  assert.equal(d.title, 'WATCHING')
+  assert.equal(d.status, 'PRIMARY')
 })

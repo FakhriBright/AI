@@ -83,6 +83,28 @@ export function evidenceLabel(id) {
   return `${tf} ${String(type).replace(/_/g, ' ')}${side ? ` ${side}` : ''}${when}`
 }
 
+/** Greedy word wrap to at most `maxLines` lines of `maxChars` (last line
+ * ellipsised when text remains). Display only. */
+export function wrapWords(text, maxChars, maxLines) {
+  const words = String(text || '').split(/\s+/).filter(Boolean)
+  const lines = []
+  let cur = ''
+  for (const w of words) {
+    const next = cur ? `${cur} ${w}` : w
+    if (next.length <= maxChars) { cur = next; continue }
+    if (cur) lines.push(cur)
+    cur = w.length > maxChars ? `${w.slice(0, maxChars - 1)}…` : w
+  }
+  if (cur) lines.push(cur)
+  if (lines.length > maxLines) {
+    const kept = lines.slice(0, maxLines)
+    const last = kept[maxLines - 1]
+    kept[maxLines - 1] = last.length >= maxChars ? `${last.slice(0, maxChars - 1)}…` : `${last}…`
+    return kept
+  }
+  return lines
+}
+
 /** Drop repeated ids only (exact same evidence identity); order kept. */
 export function uniqueIds(ids) {
   const seen = new Set()
