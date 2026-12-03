@@ -1,0 +1,443 @@
+{
+ "assumptions": [
+  "OHLC are Bid prices; Ask = Bid + bar spread (points x point) for the whole bar",
+  "missing bar spread = 0 (trade flagged spread_missing)",
+  "market fill at the open of the first M1 bar opening at/after the signal (next_bar_open)",
+  "a market fill already beyond SL or TP is not taken (rejected_at_fill)",
+  "SL and TP both reachable in one M1 bar = ambiguous (intrabar order unknown)",
+  "gap through SL exits at the bar open; gap through TP exits at TP (no positive slippage)",
+  "limit orders fill at the limit price (no improvement); SL beyond the limit cannot be reached before the fill",
+  "no commission, no swap, no slippage beyond the gap rule (data unavailable)",
+  "each signal is evaluated independently (no position limits, netting or overlap rules)",
+  "R = |plan entry - plan stop|; money P&L not computed (no position sizing)"
+ ],
+ "config": {
+  "cancel_if_target_before_fill": true,
+  "fill_mode": "limit_at_plan_entry",
+  "limit_expiry_minutes": 60,
+  "max_hold_minutes": null,
+  "sessions_utc": [
+   [
+    "asia",
+    0,
+    7
+   ],
+   [
+    "london",
+    7,
+    12
+   ],
+   [
+    "new_york",
+    12,
+    21
+   ],
+   [
+    "off_hours",
+    21,
+    24
+   ]
+  ]
+ },
+ "dataset_id": "sha256:09d5b2ce87901a779dcc2c93f04f7ee998602578938e06215733a27a5cf467e2",
+ "environment": {
+  "iana_tz_new_york": true,
+  "platform": "linux",
+  "python": "3.12.16"
+ },
+ "evaluator_version": "1",
+ "metrics": {
+  "by": {
+   "direction": {
+    "bearish": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.0,
+     "avg_r": -1.0,
+     "avg_win_r": null,
+     "expectancy_r": -1.0,
+     "filled": 2,
+     "losses": 2,
+     "max_drawdown_r": 2.0,
+     "profit_factor": 0.0,
+     "resolved": 2,
+     "signals": 2,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 2
+     },
+     "total_r": -2.0,
+     "total_r_if_ambiguous_all_sl": -2.0,
+     "total_r_if_ambiguous_all_tp": -2.0,
+     "unresolved": 0,
+     "win_rate": 0.0,
+     "wins": 0
+    },
+    "bullish": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.0,
+     "avg_r": -1.0,
+     "avg_win_r": null,
+     "expectancy_r": -1.0,
+     "filled": 1,
+     "losses": 1,
+     "max_drawdown_r": 1.0,
+     "profit_factor": 0.0,
+     "resolved": 1,
+     "signals": 1,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 1
+     },
+     "total_r": -1.0,
+     "total_r_if_ambiguous_all_sl": -1.0,
+     "total_r_if_ambiguous_all_tp": -1.0,
+     "unresolved": 0,
+     "win_rate": 0.0,
+     "wins": 0
+    }
+   },
+   "session": {
+    "new_york": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.0,
+     "avg_r": -1.0,
+     "avg_win_r": null,
+     "expectancy_r": -1.0,
+     "filled": 2,
+     "losses": 2,
+     "max_drawdown_r": 2.0,
+     "profit_factor": 0.0,
+     "resolved": 2,
+     "signals": 2,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 2
+     },
+     "total_r": -2.0,
+     "total_r_if_ambiguous_all_sl": -2.0,
+     "total_r_if_ambiguous_all_tp": -2.0,
+     "unresolved": 0,
+     "win_rate": 0.0,
+     "wins": 0
+    },
+    "off_hours": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.0,
+     "avg_r": -1.0,
+     "avg_win_r": null,
+     "expectancy_r": -1.0,
+     "filled": 1,
+     "losses": 1,
+     "max_drawdown_r": 1.0,
+     "profit_factor": 0.0,
+     "resolved": 1,
+     "signals": 1,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 1
+     },
+     "total_r": -1.0,
+     "total_r_if_ambiguous_all_sl": -1.0,
+     "total_r_if_ambiguous_all_tp": -1.0,
+     "unresolved": 0,
+     "win_rate": 0.0,
+     "wins": 0
+    }
+   },
+   "strategy": {
+    "fvg_ob_retracement": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.0,
+     "avg_r": -1.0,
+     "avg_win_r": null,
+     "expectancy_r": -1.0,
+     "filled": 2,
+     "losses": 2,
+     "max_drawdown_r": 2.0,
+     "profit_factor": 0.0,
+     "resolved": 2,
+     "signals": 2,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 2
+     },
+     "total_r": -2.0,
+     "total_r_if_ambiguous_all_sl": -2.0,
+     "total_r_if_ambiguous_all_tp": -2.0,
+     "unresolved": 0,
+     "win_rate": 0.0,
+     "wins": 0
+    },
+    "sr_reversal": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.0,
+     "avg_r": -1.0,
+     "avg_win_r": null,
+     "expectancy_r": -1.0,
+     "filled": 1,
+     "losses": 1,
+     "max_drawdown_r": 1.0,
+     "profit_factor": 0.0,
+     "resolved": 1,
+     "signals": 1,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 1
+     },
+     "total_r": -1.0,
+     "total_r_if_ambiguous_all_sl": -1.0,
+     "total_r_if_ambiguous_all_tp": -1.0,
+     "unresolved": 0,
+     "win_rate": 0.0,
+     "wins": 0
+    }
+   },
+   "symbol": {
+    "XAUUSDm": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.0,
+     "avg_r": -1.0,
+     "avg_win_r": null,
+     "expectancy_r": -1.0,
+     "filled": 3,
+     "losses": 3,
+     "max_drawdown_r": 3.0,
+     "profit_factor": 0.0,
+     "resolved": 3,
+     "signals": 3,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 3
+     },
+     "total_r": -3.0,
+     "total_r_if_ambiguous_all_sl": -3.0,
+     "total_r_if_ambiguous_all_tp": -3.0,
+     "unresolved": 0,
+     "win_rate": 0.0,
+     "wins": 0
+    }
+   },
+   "timeframe": {
+    "M5": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.0,
+     "avg_r": -1.0,
+     "avg_win_r": null,
+     "expectancy_r": -1.0,
+     "filled": 3,
+     "losses": 3,
+     "max_drawdown_r": 3.0,
+     "profit_factor": 0.0,
+     "resolved": 3,
+     "signals": 3,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 3
+     },
+     "total_r": -3.0,
+     "total_r_if_ambiguous_all_sl": -3.0,
+     "total_r_if_ambiguous_all_tp": -3.0,
+     "unresolved": 0,
+     "win_rate": 0.0,
+     "wins": 0
+    }
+   }
+  },
+  "gross": {
+   "ambiguous": 0,
+   "avg_loss_r": -1.0,
+   "avg_r": -1.0,
+   "avg_win_r": null,
+   "expectancy_r": -1.0,
+   "filled": 3,
+   "losses": 3,
+   "max_drawdown_r": 3.0,
+   "profit_factor": 0.0,
+   "resolved": 3,
+   "signals": 3,
+   "spread_missing_trades": 0,
+   "status_counts": {
+    "sl_hit": 3
+   },
+   "total_r": -3.0,
+   "total_r_if_ambiguous_all_sl": -3.0,
+   "total_r_if_ambiguous_all_tp": -3.0,
+   "unresolved": 0,
+   "win_rate": 0.0,
+   "wins": 0
+  },
+  "net": {
+   "ambiguous": 0,
+   "avg_loss_r": -1.0,
+   "avg_r": -1.0,
+   "avg_win_r": null,
+   "expectancy_r": -1.0,
+   "filled": 3,
+   "losses": 3,
+   "max_drawdown_r": 3.0,
+   "profit_factor": 0.0,
+   "resolved": 3,
+   "signals": 3,
+   "spread_missing_trades": 0,
+   "status_counts": {
+    "sl_hit": 3
+   },
+   "total_r": -3.0,
+   "total_r_if_ambiguous_all_sl": -3.0,
+   "total_r_if_ambiguous_all_tp": -3.0,
+   "unresolved": 0,
+   "win_rate": 0.0,
+   "wins": 0
+  }
+ },
+ "replay": {
+  "end": null,
+  "errors": {},
+  "evaluated": 504,
+  "hours": 44.0,
+  "plan_statuses": {
+   "confirmed_needs_risk": 3,
+   "rr_below_minimum": 59,
+   "waiting": 442
+  },
+  "rejected_transitions": 0,
+  "signals": 3,
+  "steps": 504,
+  "symbol": "XAUUSDm",
+  "violation_messages": [],
+  "violations": 0,
+  "window_utc": [
+   "2026-11-30T11:25:00+00:00",
+   "2026-12-02T07:25:00+00:00"
+  ]
+ },
+ "result_id": "sha256:f8dde9de06025d4b87670e0d975903eea1f034e7a2d156669fdd92ba072a608e",
+ "trades": [
+  {
+   "gross": {
+    "exit_price": 3622.771,
+    "exit_time": "2026-11-30T14:35:00+00:00",
+    "fill_price": 3615.087,
+    "fill_time": "2026-11-30T14:10:00+00:00",
+    "r": -1.0,
+    "r_if_sl": -1.0,
+    "r_if_tp": 7.49037,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 3622.771,
+    "exit_time": "2026-11-30T14:33:00+00:00",
+    "fill_price": 3615.087,
+    "fill_time": "2026-11-30T14:10:00+00:00",
+    "r": -1.0,
+    "r_if_sl": -1.0,
+    "r_if_tp": 7.49037,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "new_york",
+   "signal": {
+    "action": "SELL",
+    "direction": "bearish",
+    "entry": 3615.087,
+    "id": "XAUUSDm:2026-11-30T14:10:00+00:00:fvg_ob_retracement:bearish:M5",
+    "plan_rr": 7.49,
+    "plan_rr_net": 7.27,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3622.771,
+    "strategy": "fvg_ob_retracement",
+    "symbol": "XAUUSDm",
+    "target": 3557.531,
+    "time": "2026-11-30T14:10:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 3596.963,
+    "exit_time": "2026-12-01T18:00:00+00:00",
+    "fill_price": 3597.183,
+    "fill_time": "2026-12-01T18:00:00+00:00",
+    "r": -1.0,
+    "r_if_sl": -1.0,
+    "r_if_tp": 40.518182,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 3596.963,
+    "exit_time": "2026-12-01T18:00:00+00:00",
+    "fill_price": 3597.183,
+    "fill_time": "2026-12-01T18:00:00+00:00",
+    "r": -1.0,
+    "r_if_sl": -1.0,
+    "r_if_tp": 40.518182,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "new_york",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 3597.183,
+    "id": "XAUUSDm:2026-12-01T18:00:00+00:00:sr_reversal:bullish:M5",
+    "plan_rr": 40.51,
+    "plan_rr_net": 20.74,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3596.963,
+    "strategy": "sr_reversal",
+    "symbol": "XAUUSDm",
+    "target": 3606.097,
+    "time": "2026-12-01T18:00:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 3604.326,
+    "exit_time": "2026-12-01T23:35:00+00:00",
+    "fill_price": 3602.786,
+    "fill_time": "2026-12-01T23:35:00+00:00",
+    "r": -1.0,
+    "r_if_sl": -1.0,
+    "r_if_tp": 3.732468,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 3604.326,
+    "exit_time": "2026-12-01T23:35:00+00:00",
+    "fill_price": 3602.786,
+    "fill_time": "2026-12-01T23:35:00+00:00",
+    "r": -1.0,
+    "r_if_sl": -1.0,
+    "r_if_tp": 3.732468,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "off_hours",
+   "signal": {
+    "action": "SELL",
+    "direction": "bearish",
+    "entry": 3602.786,
+    "id": "XAUUSDm:2026-12-01T23:35:00+00:00:fvg_ob_retracement:bearish:M5",
+    "plan_rr": 3.73,
+    "plan_rr_net": 3.18,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3604.326,
+    "strategy": "fvg_ob_retracement",
+    "symbol": "XAUUSDm",
+    "target": 3597.038,
+    "time": "2026-12-01T23:35:00+00:00",
+    "timeframe": "M5"
+   }
+  }
+ ]
+}

@@ -1,0 +1,126 @@
+{
+ "assumptions": [
+  "OHLC are Bid prices; Ask = Bid + bar spread (points x point) for the whole bar",
+  "missing bar spread = 0 (trade flagged spread_missing)",
+  "market fill at the open of the first M1 bar opening at/after the signal (next_bar_open)",
+  "a market fill already beyond SL or TP is not taken (rejected_at_fill)",
+  "SL and TP both reachable in one M1 bar = ambiguous (intrabar order unknown)",
+  "gap through SL exits at the bar open; gap through TP exits at TP (no positive slippage)",
+  "limit orders fill at the limit price (no improvement); SL beyond the limit cannot be reached before the fill",
+  "no commission, no swap, no slippage beyond the gap rule (data unavailable)",
+  "each signal is evaluated independently (no position limits, netting or overlap rules)",
+  "R = |plan entry - plan stop|; money P&L not computed (no position sizing)"
+ ],
+ "config": {
+  "cancel_if_target_before_fill": true,
+  "fill_mode": "next_bar_open",
+  "limit_expiry_minutes": 60,
+  "max_hold_minutes": null,
+  "sessions_utc": [
+   [
+    "asia",
+    0,
+    7
+   ],
+   [
+    "london",
+    7,
+    12
+   ],
+   [
+    "new_york",
+    12,
+    21
+   ],
+   [
+    "off_hours",
+    21,
+    24
+   ]
+  ]
+ },
+ "dataset_id": "sha256:09d5b2ce87901a779dcc2c93f04f7ee998602578938e06215733a27a5cf467e2",
+ "environment": {
+  "iana_tz_new_york": true,
+  "platform": "linux",
+  "python": "3.12.16"
+ },
+ "evaluator_version": "1",
+ "metrics": {
+  "by": {
+   "direction": {},
+   "session": {},
+   "strategy": {},
+   "symbol": {},
+   "timeframe": {}
+  },
+  "gross": {
+   "ambiguous": 0,
+   "avg_loss_r": null,
+   "avg_r": null,
+   "avg_win_r": null,
+   "expectancy_r": null,
+   "filled": 0,
+   "losses": 0,
+   "max_drawdown_r": 0.0,
+   "note": "no resolved trades: win rate / expectancy not computable",
+   "profit_factor": null,
+   "resolved": 0,
+   "signals": 0,
+   "spread_missing_trades": 0,
+   "status_counts": {},
+   "total_r": 0,
+   "total_r_if_ambiguous_all_sl": 0,
+   "total_r_if_ambiguous_all_tp": 0,
+   "unresolved": 0,
+   "win_rate": null,
+   "wins": 0
+  },
+  "net": {
+   "ambiguous": 0,
+   "avg_loss_r": null,
+   "avg_r": null,
+   "avg_win_r": null,
+   "expectancy_r": null,
+   "filled": 0,
+   "losses": 0,
+   "max_drawdown_r": 0.0,
+   "note": "no resolved trades: win rate / expectancy not computable",
+   "profit_factor": null,
+   "resolved": 0,
+   "signals": 0,
+   "spread_missing_trades": 0,
+   "status_counts": {},
+   "total_r": 0,
+   "total_r_if_ambiguous_all_sl": 0,
+   "total_r_if_ambiguous_all_tp": 0,
+   "unresolved": 0,
+   "win_rate": null,
+   "wins": 0
+  }
+ },
+ "replay": {
+  "end": null,
+  "errors": {},
+  "evaluated": 504,
+  "hours": 44.0,
+  "plan_statuses": {
+   "rr_below_minimum": 159,
+   "stop_integrity_failed": 2,
+   "strategy_not_confirmed": 38,
+   "waiting": 305
+  },
+  "rejected_transitions": 0,
+  "signals": 0,
+  "steps": 504,
+  "symbol": "XAUUSDm",
+  "violation_messages": [],
+  "violations": 0,
+  "window_utc": [
+   "2026-11-30T11:25:00+00:00",
+   "2026-12-02T07:25:00+00:00"
+  ]
+ },
+ "result_id": "sha256:cd0b2e658b66a84d3576863416fb38af00632500d7cf481f2ea652f618eb6ee0",
+ "trades": []
+}

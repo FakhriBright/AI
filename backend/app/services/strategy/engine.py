@@ -38,8 +38,18 @@ from app.services.analysis.scenario import Scenario
 from app.services.strategy import lifecycle as lc
 from app.services.strategy.candidates import CONFIRMATION_TF, build_candidates, rank_key
 from app.services.strategy.catalog import BY_ID, UNSUPPORTED_IDS, catalog_summary
+from app.services.strategy.ltf_confirmation import evaluate as ltf_evaluate
 
 SWITCH_MARGIN = 15
+
+
+def _ltf_enabled() -> bool:
+    try:
+        from app.core.config import settings
+
+        return bool(settings.ltf_structure_confirmation_enabled)
+    except Exception:  # noqa: BLE001
+        return True
 MAX_CANDIDATES_OUT = 8
 MODE = "shadow"
 
@@ -95,6 +105,8 @@ class Selection:
         self.now = now
         self.scenario: Scenario | None = None
         self.rekey: tuple[str, str] | None = None
+        self.smc_reads: dict[str, Any] = {}
+        self.tf_status: dict[str, Any] = {}
 
 
 def select(
@@ -108,8 +120,9 @@ def select(
     candles_by_tf: dict[str, list[Any]],
     now: Any,
     store: lc.LifecycleStore = lc.DEFAULT_STORE,
+    market_bias: Any = None,
 ) -> Selection:
-    candidates = build_candidates(smc_reads, evidence, regimes, mtf, levels, current_price)
+    candidates = build_candidates(smc_reads, evidence, regimes, mtf, levels, current_price, market_bias=market_bias)
     by_key = {c["key"]: c for c in candidates}
     with store.lock:
         st = store.state(symbol)
@@ -161,6 +174,8 @@ def select(
 
     selection = Selection(symbol, candidates, chosen, terminal, switch, _iso(now))
     selection.rekey = rekey
+    selection.smc_reads = smc_reads or {}
+    selection.tf_status = (evidence or {}).get("timeframes") or {}
     return selection
 
 
@@ -278,7 +293,10 @@ def finalize(
     if c is not None:
         candles = candles_by_tf.get(c["confirmation_tf"]) or []
         carried = (selection.scenario is not None and plan_dict["scenario_name"] == selection.scenario.name)
-        state, reasons = lc.compute_state(c, candles, plan_dict, carried)
+        structure = None
+        if _ltf_enabled():
+            structure = ltf_evaluate(c, selection.smc_reads, selection.tf_status, candles_by_tf)
+        state, reasons = lc.compute_state(c, candles, plan_dict, carried, structure)
         bar = _bar_time(candles_by_tf, c["confirmation_tf"])
         lc.record(store, symbol, c, state, reasons, bar, now, plan_dict)
         with store.lock:
@@ -294,6 +312,8 @@ def finalize(
             "state_since_bar": (mem or {}).get("state_since_bar"),
             "bars_in_setup": lc.bars_since((mem or {}).get("since_bar"), bar, c["timeframe"]) if bar else None,
             "expiry_bars": c["expiry_bars"],
+            "confirmation_evidence": structure,
+            "htf": c.get("htf"),
         }
         if state in lc.TERMINAL:
             previous.append({"key": c["key"], "strategy_id": c["strategy_id"], "state": state,

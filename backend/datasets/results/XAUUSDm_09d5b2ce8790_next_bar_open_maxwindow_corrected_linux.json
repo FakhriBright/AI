@@ -1,0 +1,188 @@
+{
+ "assumptions": [
+  "OHLC are Bid prices; Ask = Bid + bar spread (points x point) for the whole bar",
+  "missing bar spread = 0 (trade flagged spread_missing)",
+  "market fill at the open of the first M1 bar opening at/after the signal (next_bar_open)",
+  "a market fill already beyond SL or TP is not taken (rejected_at_fill)",
+  "SL and TP both reachable in one M1 bar = ambiguous (intrabar order unknown)",
+  "gap through SL exits at the bar open; gap through TP exits at TP (no positive slippage)",
+  "limit orders fill at the limit price (no improvement); SL beyond the limit cannot be reached before the fill",
+  "no commission, no swap, no slippage beyond the gap rule (data unavailable)",
+  "each signal is evaluated independently (no position limits, netting or overlap rules)",
+  "R = |plan entry - plan stop|; money P&L not computed (no position sizing)"
+ ],
+ "config": {
+  "cancel_if_target_before_fill": true,
+  "fill_mode": "next_bar_open",
+  "limit_expiry_minutes": 60,
+  "max_hold_minutes": null,
+  "sessions_utc": [
+   [
+    "asia",
+    0,
+    7
+   ],
+   [
+    "london",
+    7,
+    12
+   ],
+   [
+    "new_york",
+    12,
+    21
+   ],
+   [
+    "off_hours",
+    21,
+    24
+   ]
+  ]
+ },
+ "dataset_id": "sha256:09d5b2ce87901a779dcc2c93f04f7ee998602578938e06215733a27a5cf467e2",
+ "environment": {
+  "iana_tz_new_york": true,
+  "platform": "linux",
+  "python": "3.12.16"
+ },
+ "evaluator_version": "1",
+ "metrics": {
+  "by": {
+   "direction": {},
+   "session": {},
+   "strategy": {},
+   "symbol": {},
+   "timeframe": {}
+  },
+  "gross": {
+   "ambiguous": 0,
+   "avg_loss_r": null,
+   "avg_r": null,
+   "avg_win_r": null,
+   "expectancy_r": null,
+   "filled": 0,
+   "losses": 0,
+   "max_drawdown_r": 0.0,
+   "note": "no resolved trades: win rate / expectancy not computable",
+   "profit_factor": null,
+   "resolved": 0,
+   "signals": 0,
+   "spread_missing_trades": 0,
+   "status_counts": {},
+   "total_r": 0,
+   "total_r_if_ambiguous_all_sl": 0,
+   "total_r_if_ambiguous_all_tp": 0,
+   "unresolved": 0,
+   "win_rate": null,
+   "wins": 0
+  },
+  "net": {
+   "ambiguous": 0,
+   "avg_loss_r": null,
+   "avg_r": null,
+   "avg_win_r": null,
+   "expectancy_r": null,
+   "filled": 0,
+   "losses": 0,
+   "max_drawdown_r": 0.0,
+   "note": "no resolved trades: win rate / expectancy not computable",
+   "profit_factor": null,
+   "resolved": 0,
+   "signals": 0,
+   "spread_missing_trades": 0,
+   "status_counts": {},
+   "total_r": 0,
+   "total_r_if_ambiguous_all_sl": 0,
+   "total_r_if_ambiguous_all_tp": 0,
+   "unresolved": 0,
+   "win_rate": null,
+   "wins": 0
+  }
+ },
+ "replay": {
+  "data_coverage": {
+   "before_m1_coverage": 298,
+   "evaluated": 661,
+   "evaluated_market_hours": 55.08,
+   "m1_first_bar": "2026-11-27T15:49:00+00:00",
+   "m1_gap_bars_inside_coverage": 0,
+   "m1_warmup": 40,
+   "not_evaluated": 338,
+   "steps": 999,
+   "sufficient_m1_not_evaluated": 0
+  },
+  "end": null,
+  "errors": {
+   "MarketDataInvalid: Insufficient candle count (1) for timeframe M1": 1,
+   "MarketDataInvalid: Insufficient candle count (6) for timeframe M1": 1,
+   "MarketDataInvalid: No candles provided for timeframe M1": 298,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 101 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 106 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 11 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 111 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 116 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 121 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 126 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 131 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 136 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 141 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 146 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 151 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 156 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 16 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 161 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 166 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 171 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 176 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 181 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 186 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 191 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 196 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 21 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 26 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 31 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 36 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 41 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 46 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 51 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 56 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 61 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 66 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 71 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 76 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 81 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 86 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 91 candles": 1,
+   "ValueError: Insufficient candle data for XAUUSDm M1: 96 candles": 1
+  },
+  "evaluated": 661,
+  "hours": 140.0,
+  "ineligible_actions": [],
+  "lifecycle_state_steps": {
+   "APPROACHING": 124,
+   "INVALIDATED": 1,
+   "IN_ZONE": 20,
+   "NONE": 253,
+   "WAITING_CONFIRMATION": 136,
+   "WATCH": 127
+  },
+  "plan_statuses": {
+   "rr_below_minimum": 219,
+   "stop_integrity_failed": 1,
+   "strategy_not_confirmed": 33,
+   "waiting": 408
+  },
+  "rejected_transitions": 0,
+  "signals": 0,
+  "steps": 999,
+  "symbol": "XAUUSDm",
+  "violation_messages": [],
+  "violations": 0,
+  "window_utc": [
+   "2026-11-26T11:25:00+00:00",
+   "2026-12-02T07:25:00+00:00"
+  ]
+ },
+ "result_id": "sha256:5a76e4001297974848a268dd5f823c218a9b825bda10c39637cb2853b37da3f7",
+ "trades": []
+}

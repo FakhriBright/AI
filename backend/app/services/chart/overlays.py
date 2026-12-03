@@ -7,6 +7,8 @@ anything itself:
   EQH/EQL, liquidity sweeps, premium/discount ... technical/smc.py, computed
   per timeframe from that timeframe's CLOSED candles (`ai_context["smc"]`,
   attached by analysis/pipeline.py). Rules are documented in smc.py.
+- external (major) swings + external BOS / CHoCH ... smc.py `external`
+  (ids `xswing:` / `xbreak:`, meta.scope = "external")
 - trendlines ........ last two confirmed swing lows (rising) / highs (falling)
 - support / resistance ... analysis/levels.py (key_levels)
 - trade plan / entry gate ... trade_plan + ai/desk.py build_entry_gate
@@ -123,7 +125,10 @@ class _Builder:
             bullish = ev["direction"] == "bullish"
             choch = ev["kind"] == "CHoCH"
             self.add(
-                id=f"break:{'choch' if choch else 'bos'}:{ev['swing_time']}",
+                # The broken swing's side is part of the identity: one outside
+                # bar can be both a swing high and a swing low, so two distinct
+                # breaks may share swing_time (bullish breaks the high).
+                id=f"break:{'choch' if choch else 'bos'}:{ev['swing_time']}:{'high' if bullish else 'low'}",
                 timeframe=tf, layer="structure", kind="hline",
                 name=f"{ev['kind']} {'↑' if bullish else '↓'}",
                 color="bullish" if bullish else "bearish", status="confirmed",
@@ -135,6 +140,50 @@ class _Builder:
                     "initial": ev.get("initial"),
                     "verdict": f"{ev['kind']} {ev['direction']}: close {ev['break_close']} beyond "
                                f"{ev.get('swing_label') or 'swing'} {ev['level']}",
+                },
+            )
+
+    # ---------------------------------------------------------------- external structure
+    def external_structure(self, tf: str, data: dict[str, Any]) -> None:
+        """Major (external) swings and their BOS / CHoCH from smc.py
+        `external` (wider fractal, same close-beyond-swing rule), drawn with
+        their own ids (`xswing:` / `xbreak:`) so they never collide with the
+        internal objects. Newest first: the chart's per-timeframe HTF cap keeps
+        the most recent ones. Coordinates are the engine's, unchanged."""
+        ext = self.smc(tf, data).get("external") or {}
+        trend = ext.get("trend")
+        lookback = ext.get("lookback")
+        for s in reversed(ext.get("swings") or []):
+            high = s["type"] == "swing_high"
+            label = s.get("label") or ("SH" if high else "SL")
+            self.add(
+                id=f"xswing:{s['type']}:{s['time']}",
+                timeframe=tf, layer="structure", kind="marker",
+                name=f"Major {label}",
+                color={"HH": "bullish", "HL": "bullish", "LH": "bearish", "LL": "bearish"}.get(label, "neutral"),
+                status="confirmed", price=s["price"], time_start=_iso(s["time"]),
+                position="above" if high else "below",
+                source=f"{SMC_SOURCE} external swings (fractal {lookback})",
+                meta={"scope": "external", "swing_type": s["type"], "swing_label": s.get("label"),
+                      "confirmed_time": _iso(s.get("confirmed_time")), "external_trend": trend},
+            )
+        for ev in reversed(ext.get("events") or []):
+            bullish = ev["direction"] == "bullish"
+            choch = ev["kind"] == "CHoCH"
+            self.add(
+                id=f"xbreak:{'choch' if choch else 'bos'}:{ev['swing_time']}:{'high' if bullish else 'low'}",
+                timeframe=tf, layer="structure", kind="hline",
+                name=f"External {ev['kind']} {'↑' if bullish else '↓'}",
+                color="bullish" if bullish else "bearish", status="confirmed",
+                price=ev["level"], time_start=_iso(ev["swing_time"]), time_end=_iso(ev["break_time"]),
+                source=f"{SMC_SOURCE} external structure (close beyond major swing)",
+                meta={
+                    "key": True, "scope": "external", "external_trend": trend,
+                    "break_time": _iso(ev["break_time"]), "break_close": ev["break_close"],
+                    "swing_label": ev.get("swing_label"), "prior_trend": ev.get("prior_trend"),
+                    "initial": ev.get("initial"),
+                    "verdict": f"external {ev['kind']} {ev['direction']}: close {ev['break_close']} beyond "
+                               f"major {ev.get('swing_label') or 'swing'} {ev['level']}",
                 },
             )
 
@@ -391,7 +440,8 @@ class _Builder:
             data = mtf.get(tf)
             if not isinstance(data, dict):
                 continue
-            for step in (self.structure, self.zones, self.liquidity, self.trendlines, self.premium_discount):
+            for step in (self.structure, self.external_structure, self.zones, self.liquidity, self.trendlines,
+                         self.premium_discount):
                 try:
                     step(tf, data)
                 except Exception:

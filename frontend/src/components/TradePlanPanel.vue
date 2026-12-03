@@ -41,6 +41,7 @@ const STATUS_VIEW = {
   rr_below_minimum: { label: 'RR BELOW MINIMUM', cls: 'badge-warning', note: 'Levels are complete, but reward/risk after spread is below the minimum. Not executable.' },
   ready_for_manual_review: { label: 'CONFIRMED', cls: 'badge-bullish', note: 'Ready for manual review. Execution stays manual.' },
   strategy_not_confirmed: { label: 'STRATEGY NOT CONFIRMED', cls: 'badge-warning', note: 'Plan levels are complete, but the active strategy lifecycle is not ENTRY_VALID. Not executable.' },
+  stop_integrity_failed: { label: 'STOP TOO TIGHT / INVALID', cls: 'badge-warning', note: 'The structural stop is inside the execution-cost / noise allowance (or has invalid geometry). Not executable.' },
 }
 
 const statusView = computed(() => {
@@ -181,6 +182,21 @@ const reasoning = computed(() => {
             {{ invalidation.text || '—' }}
             <template v-if="invalidation.ref"> · {{ invalidation.ref }}</template>
             <template v-else> · engine provides no invalidation level for this scenario</template>
+          </span>
+        </div>
+        <div v-if="plan.target_source" class="tp-cond">
+          <span class="rule-label">Target source</span>
+          <span class="font-mono text-xs" :title="plan.target_reason || ''">
+            {{ plan.target_source.timeframe }} {{ humanize(plan.target_source.label || plan.target_source.kind) }}
+            · {{ price(plan.target_source.price) }}
+            <template v-if="plan.target_reason"> · {{ plan.target_reason }}</template>
+          </span>
+        </div>
+        <div v-if="plan.stop_structural != null" class="tp-cond">
+          <span class="rule-label">Stop basis</span>
+          <span class="font-mono text-xs">
+            structural {{ price(plan.stop_structural) }}<template v-if="plan.stop_buffer"> + buffer {{ price(plan.stop_buffer) }}</template>
+            <template v-if="plan.stop_integrity && !plan.stop_integrity.ok"> · {{ plan.stop_integrity.reasons.join('; ') }}</template>
           </span>
         </div>
         <div v-if="blockers.length" class="tp-cond tp-blockers">

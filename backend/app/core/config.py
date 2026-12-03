@@ -69,6 +69,28 @@ class Settings(BaseSettings):
     # least this value (2.0 = 1:2). Read only via trade_plan.minimum_rr().
     minimum_rr: float = 2.0
 
+    # Stop integrity (Trade Plan). A stop is executable only when its distance
+    # from entry is at least `min_stop_spread_multiple` x the current spread
+    # (execution cost) and at least `min_stop_atr_fraction` x the setup ATR
+    # (structural noise). 0 disables a rule. `stop_buffer_*` widen the
+    # structural stop by a protective buffer (default 0: valid stops are not
+    # widened). Spread is NOT added to the stop: the RR gate already charges it.
+    min_stop_spread_multiple: float = 2.0
+    min_stop_atr_fraction: float = 0.10
+    stop_buffer_spread_multiple: float = 0.0
+    stop_buffer_atr_fraction: float = 0.0
+
+    # Liquidity-aware targets: rank resting liquidity / structure objectives
+    # (False = previous nearest-S/R-cluster target).
+    liquidity_targets_enabled: bool = True
+
+    # Higher-timeframe (H4/D1) POI / bias gating of strategy candidates.
+    htf_gating_enabled: bool = True
+
+    # Lower-timeframe structural confirmation after the zone reaction
+    # (strategy-specific; M1 refines M5 setups when its data is fresh).
+    ltf_structure_confirmation_enabled: bool = True
+
     log_level: str = "info"
 
     @property

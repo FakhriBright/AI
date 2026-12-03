@@ -1091,7 +1091,8 @@ function drawOverlay(geom, item, highlighted) {
       const x1 = timeToX(geom, o.time_start) ?? padding.left
       const x2 = timeToX(geom, o.time_end) ?? right
       const y = getY(o.price)
-      const event = type === 'bos' || type === 'choch'
+      const event = ['bos', 'choch', 'ext_bos', 'ext_choch'].includes(type)
+      const external = type === 'ext_bos' || type === 'ext_choch'
       const major = (o.meta?.touches || 0) >= 3 || (o.meta?.timeframes || []).length >= 2
       if (major && (type === 'support' || type === 'resistance')) ctx.lineWidth += 0.6
       if ((type === 'support' || type === 'resistance') && !o.time_start) {
@@ -1110,6 +1111,11 @@ function drawOverlay(geom, item, highlighted) {
       }
       if (type === 'choch') ctx.setLineDash([4, 3])
       if (type === 'eq') ctx.setLineDash([])
+      // External (major) structure: heavier line; HTF references keep the HTF dash.
+      if (external) {
+        ctx.lineWidth += htf ? 0.4 : 1.2
+        if (!htf) ctx.setLineDash(type === 'ext_choch' ? [9, 3, 2, 3] : [])
+      }
       ctx.beginPath()
       ctx.moveTo(x1, y)
       ctx.lineTo(x2, y)
@@ -1124,7 +1130,7 @@ function drawOverlay(geom, item, highlighted) {
         ctx.closePath(); ctx.fill()
         const up = o.name.includes('↑')
         // Label at the middle of the VISIBLE part of the connector (start may be scrolled off).
-        placeLabel(geom, `${tfTag}${type === 'bos' ? 'BOS' : 'CHoCH'}`, (Math.max(x1, padding.left) + x2) / 2, up ? y - 3 : y + 11, {
+        placeLabel(geom, `${tfTag}${external ? 'EXT ' : ''}${type === 'bos' || type === 'ext_bos' ? 'BOS' : 'CHoCH'}`, (Math.max(x1, padding.left) + x2) / 2, up ? y - 3 : y + 11, {
           align: 'center', color, priority: eventPriority, key: o.id, ids, font: 'bold 9px monospace',
         })
       } else if (type === 'eq') {
@@ -1369,6 +1375,15 @@ function drawOverlay(geom, item, highlighted) {
         ctx.beginPath()
         ctx.arc(x, y, 2, 0, Math.PI * 2)
         ctx.fill()
+      } else if (type === 'ext_swing') {
+        // Major (external) swing: hollow diamond beyond the candle extreme,
+        // distinct from the internal swing triangles.
+        const cy = up ? y - 9 : y + 9
+        ctx.save(); ctx.setLineDash([]); ctx.lineWidth = Math.max(ctx.lineWidth, 1.4)
+        ctx.beginPath()
+        ctx.moveTo(x, cy - 5); ctx.lineTo(x + 5, cy); ctx.lineTo(x, cy + 5); ctx.lineTo(x - 5, cy)
+        ctx.closePath(); ctx.stroke()
+        ctx.restore()
       } else {
         const ty = up ? y - 4 : y + 4
         ctx.beginPath()
@@ -1379,7 +1394,7 @@ function drawOverlay(geom, item, highlighted) {
         ctx.fill()
       }
       if (highlighted || o.shape === 'circle' || (item.swingRank ?? 0) < 2) {
-        placeLabel(geom, label, x, up ? y - 12 : y + 19, {
+        placeLabel(geom, label, x, up ? y - (type === 'ext_swing' ? 18 : 12) : y + (type === 'ext_swing' ? 25 : 19), {
           align: 'center', color, priority: highlighted ? 3 : o.shape === 'circle' ? eventPriority : (item.swingRank ?? 0) === 0 ? 2 : 1, key: o.id, ids,
           font: highlighted ? 'bold 10px monospace' : '9px monospace',
         })

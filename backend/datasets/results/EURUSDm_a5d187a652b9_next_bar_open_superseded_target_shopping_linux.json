@@ -1,0 +1,926 @@
+{
+ "assumptions": [
+  "OHLC are Bid prices; Ask = Bid + bar spread (points x point) for the whole bar",
+  "missing bar spread = 0 (trade flagged spread_missing)",
+  "market fill at the open of the first M1 bar opening at/after the signal (next_bar_open)",
+  "a market fill already beyond SL or TP is not taken (rejected_at_fill)",
+  "SL and TP both reachable in one M1 bar = ambiguous (intrabar order unknown)",
+  "gap through SL exits at the bar open; gap through TP exits at TP (no positive slippage)",
+  "limit orders fill at the limit price (no improvement); SL beyond the limit cannot be reached before the fill",
+  "no commission, no swap, no slippage beyond the gap rule (data unavailable)",
+  "each signal is evaluated independently (no position limits, netting or overlap rules)",
+  "R = |plan entry - plan stop|; money P&L not computed (no position sizing)"
+ ],
+ "config": {
+  "cancel_if_target_before_fill": true,
+  "fill_mode": "next_bar_open",
+  "limit_expiry_minutes": 60,
+  "max_hold_minutes": null,
+  "sessions_utc": [
+   [
+    "asia",
+    0,
+    7
+   ],
+   [
+    "london",
+    7,
+    12
+   ],
+   [
+    "new_york",
+    12,
+    21
+   ],
+   [
+    "off_hours",
+    21,
+    24
+   ]
+  ]
+ },
+ "dataset_id": "sha256:a5d187a652b974aafd4134f2198e25b0d2a91d509f959de1a48bb8d921204334",
+ "environment": {
+  "iana_tz_new_york": true,
+  "platform": "linux",
+  "python": "3.12.16"
+ },
+ "evaluator_version": "1",
+ "metrics": {
+  "by": {
+   "direction": {
+    "bearish": {
+     "ambiguous": 0,
+     "avg_loss_r": -0.972842,
+     "avg_r": 0.381498,
+     "avg_win_r": 11.216216,
+     "expectancy_r": 0.381498,
+     "filled": 9,
+     "losses": 8,
+     "max_drawdown_r": 7.782735,
+     "profit_factor": 1.441166,
+     "resolved": 9,
+     "signals": 9,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 8,
+      "tp_hit": 1
+     },
+     "total_r": 3.433481,
+     "total_r_if_ambiguous_all_sl": 3.433481,
+     "total_r_if_ambiguous_all_tp": 3.433481,
+     "unresolved": 0,
+     "win_rate": 0.111111,
+     "wins": 1
+    },
+    "bullish": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.183797,
+     "avg_r": -1.183797,
+     "avg_win_r": null,
+     "expectancy_r": -1.183797,
+     "filled": 4,
+     "losses": 4,
+     "max_drawdown_r": 4.73519,
+     "profit_factor": 0.0,
+     "resolved": 4,
+     "signals": 4,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 4
+     },
+     "total_r": -4.73519,
+     "total_r_if_ambiguous_all_sl": -4.73519,
+     "total_r_if_ambiguous_all_tp": -4.73519,
+     "unresolved": 0,
+     "win_rate": 0.0,
+     "wins": 0
+    }
+   },
+   "session": {
+    "asia": {
+     "ambiguous": 0,
+     "avg_loss_r": -0.964912,
+     "avg_r": -0.964912,
+     "avg_win_r": null,
+     "expectancy_r": -0.964912,
+     "filled": 3,
+     "losses": 3,
+     "max_drawdown_r": 2.894737,
+     "profit_factor": 0.0,
+     "resolved": 3,
+     "signals": 3,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 3
+     },
+     "total_r": -2.894737,
+     "total_r_if_ambiguous_all_sl": -2.894737,
+     "total_r_if_ambiguous_all_tp": -2.894737,
+     "unresolved": 0,
+     "win_rate": 0.0,
+     "wins": 0
+    },
+    "london": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.106489,
+     "avg_r": 0.947295,
+     "avg_win_r": 11.216216,
+     "expectancy_r": 0.947295,
+     "filled": 6,
+     "losses": 5,
+     "max_drawdown_r": 5.532443,
+     "profit_factor": 2.027353,
+     "resolved": 6,
+     "signals": 6,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 5,
+      "tp_hit": 1
+     },
+     "total_r": 5.683773,
+     "total_r_if_ambiguous_all_sl": 5.683773,
+     "total_r_if_ambiguous_all_tp": 5.683773,
+     "unresolved": 0,
+     "win_rate": 0.166667,
+     "wins": 1
+    },
+    "new_york": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.022686,
+     "avg_r": -1.022686,
+     "avg_win_r": null,
+     "expectancy_r": -1.022686,
+     "filled": 4,
+     "losses": 4,
+     "max_drawdown_r": 4.090745,
+     "profit_factor": 0.0,
+     "resolved": 4,
+     "signals": 4,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 4
+     },
+     "total_r": -4.090745,
+     "total_r_if_ambiguous_all_sl": -4.090745,
+     "total_r_if_ambiguous_all_tp": -4.090745,
+     "unresolved": 0,
+     "win_rate": 0.0,
+     "wins": 0
+    }
+   },
+   "strategy": {
+    "fvg_ob_retracement": {
+     "ambiguous": 0,
+     "avg_loss_r": -0.917774,
+     "avg_r": -0.917774,
+     "avg_win_r": null,
+     "expectancy_r": -0.917774,
+     "filled": 3,
+     "losses": 3,
+     "max_drawdown_r": 2.753323,
+     "profit_factor": 0.0,
+     "resolved": 3,
+     "signals": 3,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 3
+     },
+     "total_r": -2.753323,
+     "total_r_if_ambiguous_all_sl": -2.753323,
+     "total_r_if_ambiguous_all_tp": -2.753323,
+     "unresolved": 0,
+     "win_rate": 0.0,
+     "wins": 0
+    },
+    "market_structure_reversal": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.0,
+     "avg_r": -1.0,
+     "avg_win_r": null,
+     "expectancy_r": -1.0,
+     "filled": 1,
+     "losses": 1,
+     "max_drawdown_r": 1.0,
+     "profit_factor": 0.0,
+     "resolved": 1,
+     "signals": 1,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 1
+     },
+     "total_r": -1.0,
+     "total_r_if_ambiguous_all_sl": -1.0,
+     "total_r_if_ambiguous_all_tp": -1.0,
+     "unresolved": 0,
+     "win_rate": 0.0,
+     "wins": 0
+    },
+    "sr_reversal": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.095575,
+     "avg_r": 0.272402,
+     "avg_win_r": 11.216216,
+     "expectancy_r": 0.272402,
+     "filled": 9,
+     "losses": 8,
+     "max_drawdown_r": 7.702746,
+     "profit_factor": 1.279718,
+     "resolved": 9,
+     "signals": 9,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 8,
+      "tp_hit": 1
+     },
+     "total_r": 2.451614,
+     "total_r_if_ambiguous_all_sl": 2.451614,
+     "total_r_if_ambiguous_all_tp": 2.451614,
+     "unresolved": 0,
+     "win_rate": 0.111111,
+     "wins": 1
+    }
+   },
+   "symbol": {
+    "EURUSDm": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.04316,
+     "avg_r": -0.100131,
+     "avg_win_r": 11.216216,
+     "expectancy_r": -0.100131,
+     "filled": 13,
+     "losses": 12,
+     "max_drawdown_r": 11.456069,
+     "profit_factor": 0.896012,
+     "resolved": 13,
+     "signals": 13,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 12,
+      "tp_hit": 1
+     },
+     "total_r": -1.301709,
+     "total_r_if_ambiguous_all_sl": -1.301709,
+     "total_r_if_ambiguous_all_tp": -1.301709,
+     "unresolved": 0,
+     "win_rate": 0.076923,
+     "wins": 1
+    }
+   },
+   "timeframe": {
+    "M5": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.04316,
+     "avg_r": -0.100131,
+     "avg_win_r": 11.216216,
+     "expectancy_r": -0.100131,
+     "filled": 13,
+     "losses": 12,
+     "max_drawdown_r": 11.456069,
+     "profit_factor": 0.896012,
+     "resolved": 13,
+     "signals": 13,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 12,
+      "tp_hit": 1
+     },
+     "total_r": -1.301709,
+     "total_r_if_ambiguous_all_sl": -1.301709,
+     "total_r_if_ambiguous_all_tp": -1.301709,
+     "unresolved": 0,
+     "win_rate": 0.076923,
+     "wins": 1
+    }
+   }
+  },
+  "gross": {
+   "ambiguous": 0,
+   "avg_loss_r": -0.97851,
+   "avg_r": -0.040454,
+   "avg_win_r": 11.216216,
+   "expectancy_r": -0.040454,
+   "filled": 13,
+   "losses": 12,
+   "max_drawdown_r": 10.762735,
+   "profit_factor": 0.955213,
+   "resolved": 13,
+   "signals": 13,
+   "spread_missing_trades": 0,
+   "status_counts": {
+    "sl_hit": 12,
+    "tp_hit": 1
+   },
+   "total_r": -0.5259,
+   "total_r_if_ambiguous_all_sl": -0.5259,
+   "total_r_if_ambiguous_all_tp": -0.5259,
+   "unresolved": 0,
+   "win_rate": 0.076923,
+   "wins": 1
+  },
+  "net": {
+   "ambiguous": 0,
+   "avg_loss_r": -1.04316,
+   "avg_r": -0.100131,
+   "avg_win_r": 11.216216,
+   "expectancy_r": -0.100131,
+   "filled": 13,
+   "losses": 12,
+   "max_drawdown_r": 11.456069,
+   "profit_factor": 0.896012,
+   "resolved": 13,
+   "signals": 13,
+   "spread_missing_trades": 0,
+   "status_counts": {
+    "sl_hit": 12,
+    "tp_hit": 1
+   },
+   "total_r": -1.301709,
+   "total_r_if_ambiguous_all_sl": -1.301709,
+   "total_r_if_ambiguous_all_tp": -1.301709,
+   "unresolved": 0,
+   "win_rate": 0.076923,
+   "wins": 1
+  }
+ },
+ "replay": {
+  "end": null,
+  "errors": {},
+  "evaluated": 528,
+  "hours": 44.0,
+  "plan_statuses": {
+   "confirmed_needs_risk": 15,
+   "rr_below_minimum": 23,
+   "stop_integrity_failed": 23,
+   "strategy_not_confirmed": 42,
+   "waiting": 425
+  },
+  "rejected_transitions": 0,
+  "signals": 13,
+  "steps": 528,
+  "symbol": "EURUSDm",
+  "violation_messages": [
+   "2026-12-01T05:25:00+00:00: duplicate overlay ids",
+   "2026-12-01T05:30:00+00:00: duplicate overlay ids",
+   "2026-12-01T05:35:00+00:00: duplicate overlay ids",
+   "2026-12-01T05:40:00+00:00: duplicate overlay ids",
+   "2026-12-01T05:45:00+00:00: duplicate overlay ids",
+   "2026-12-01T05:50:00+00:00: duplicate overlay ids",
+   "2026-12-01T06:00:00+00:00: duplicate overlay ids"
+  ],
+  "violations": 7,
+  "window_utc": [
+   "2026-11-30T11:25:00+00:00",
+   "2026-12-02T07:25:00+00:00"
+  ]
+ },
+ "result_id": "sha256:bc7602764c0bb73a0638f50dedfece9a886637b170acbdcb92ad6882b158c3b3",
+ "trades": [
+  {
+   "gross": {
+    "exit_price": 1.08965,
+    "exit_time": "2026-12-01T07:26:00+00:00",
+    "fill_price": 1.08923,
+    "fill_time": "2026-12-01T04:05:00+00:00",
+    "r": -1.0,
+    "r_if_sl": -1.0,
+    "r_if_tp": 2.880952,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 1.08965,
+    "exit_time": "2026-12-01T07:25:00+00:00",
+    "fill_price": 1.08923,
+    "fill_time": "2026-12-01T04:05:00+00:00",
+    "r": -1.0,
+    "r_if_sl": -1.0,
+    "r_if_tp": 2.880952,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "asia",
+   "signal": {
+    "action": "SELL",
+    "direction": "bearish",
+    "entry": 1.08923,
+    "id": "EURUSDm:2026-12-01T04:05:00+00:00:sr_reversal:bearish:M5",
+    "plan_rr": 2.88,
+    "plan_rr_net": 2.26,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 1.08965,
+    "strategy": "sr_reversal",
+    "symbol": "EURUSDm",
+    "target": 1.08802,
+    "time": "2026-12-01T04:05:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 1.08965,
+    "exit_time": "2026-12-01T07:26:00+00:00",
+    "fill_price": 1.08927,
+    "fill_time": "2026-12-01T04:10:00+00:00",
+    "r": -1.0,
+    "r_if_sl": -1.0,
+    "r_if_tp": 3.289474,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 1.08965,
+    "exit_time": "2026-12-01T07:25:00+00:00",
+    "fill_price": 1.08927,
+    "fill_time": "2026-12-01T04:10:00+00:00",
+    "r": -1.0,
+    "r_if_sl": -1.0,
+    "r_if_tp": 3.289474,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "asia",
+   "signal": {
+    "action": "SELL",
+    "direction": "bearish",
+    "entry": 1.08927,
+    "id": "EURUSDm:2026-12-01T04:10:00+00:00:market_structure_reversal:bearish:M5",
+    "plan_rr": 3.28,
+    "plan_rr_net": 2.54,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 1.08965,
+    "strategy": "market_structure_reversal",
+    "symbol": "EURUSDm",
+    "target": 1.08802,
+    "time": "2026-12-01T04:10:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 1.08897,
+    "exit_time": "2026-12-01T06:24:00+00:00",
+    "fill_price": 1.0888,
+    "fill_time": "2026-12-01T06:10:00+00:00",
+    "r": -0.894737,
+    "r_if_sl": -0.894737,
+    "r_if_tp": 4.157895,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 1.08897,
+    "exit_time": "2026-12-01T06:23:00+00:00",
+    "fill_price": 1.0888,
+    "fill_time": "2026-12-01T06:10:00+00:00",
+    "r": -0.894737,
+    "r_if_sl": -0.894737,
+    "r_if_tp": 4.157895,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "asia",
+   "signal": {
+    "action": "SELL",
+    "direction": "bearish",
+    "entry": 1.08878,
+    "id": "EURUSDm:2026-12-01T06:10:00+00:00:fvg_ob_retracement:bearish:M5",
+    "plan_rr": 4.05,
+    "plan_rr_net": 2.55,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 1.08897,
+    "strategy": "fvg_ob_retracement",
+    "symbol": "EURUSDm",
+    "target": 1.08801,
+    "time": "2026-12-01T06:10:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 1.08801,
+    "exit_time": "2026-12-01T15:00:00+00:00",
+    "fill_price": 1.09216,
+    "fill_time": "2026-12-01T10:55:00+00:00",
+    "r": 11.216216,
+    "r_if_sl": -1.0,
+    "r_if_tp": 11.216216,
+    "reason": null,
+    "spread_missing": false,
+    "status": "tp_hit"
+   },
+   "net": {
+    "exit_price": 1.08801,
+    "exit_time": "2026-12-01T15:00:00+00:00",
+    "fill_price": 1.09216,
+    "fill_time": "2026-12-01T10:55:00+00:00",
+    "r": 11.216216,
+    "r_if_sl": -1.0,
+    "r_if_tp": 11.216216,
+    "reason": null,
+    "spread_missing": false,
+    "status": "tp_hit"
+   },
+   "session": "london",
+   "signal": {
+    "action": "SELL",
+    "direction": "bearish",
+    "entry": 1.09216,
+    "id": "EURUSDm:2026-12-01T10:55:00+00:00:sr_reversal:bearish:M5",
+    "plan_rr": 11.21,
+    "plan_rr_net": 9.04,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 1.09253,
+    "strategy": "sr_reversal",
+    "symbol": "EURUSDm",
+    "target": 1.08801,
+    "time": "2026-12-01T10:55:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 1.09167,
+    "exit_time": "2026-12-01T11:33:00+00:00",
+    "fill_price": 1.09197,
+    "fill_time": "2026-12-01T11:30:00+00:00",
+    "r": -1.0,
+    "r_if_sl": -1.0,
+    "r_if_tp": 3.333333,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 1.09167,
+    "exit_time": "2026-12-01T11:33:00+00:00",
+    "fill_price": 1.09205,
+    "fill_time": "2026-12-01T11:30:00+00:00",
+    "r": -1.266667,
+    "r_if_sl": -1.266667,
+    "r_if_tp": 3.066667,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "london",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 1.09197,
+    "id": "EURUSDm:2026-12-01T11:30:00+00:00:sr_reversal:bullish:M5",
+    "plan_rr": 3.33,
+    "plan_rr_net": 2.42,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 1.09167,
+    "strategy": "sr_reversal",
+    "symbol": "EURUSDm",
+    "target": 1.09297,
+    "time": "2026-12-01T11:30:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 1.09208,
+    "exit_time": "2026-12-01T12:04:00+00:00",
+    "fill_price": 1.09173,
+    "fill_time": "2026-12-01T11:35:00+00:00",
+    "r": -1.029412,
+    "r_if_sl": -1.029412,
+    "r_if_tp": 10.941176,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 1.09208,
+    "exit_time": "2026-12-01T11:44:00+00:00",
+    "fill_price": 1.09173,
+    "fill_time": "2026-12-01T11:35:00+00:00",
+    "r": -1.029412,
+    "r_if_sl": -1.029412,
+    "r_if_tp": 10.941176,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "london",
+   "signal": {
+    "action": "SELL",
+    "direction": "bearish",
+    "entry": 1.09174,
+    "id": "EURUSDm:2026-12-01T11:35:00+00:00:sr_reversal:bearish:M5",
+    "plan_rr": 10.97,
+    "plan_rr_net": 8.69,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 1.09208,
+    "strategy": "sr_reversal",
+    "symbol": "EURUSDm",
+    "target": 1.08801,
+    "time": "2026-12-01T11:35:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 1.09198,
+    "exit_time": "2026-12-01T11:44:00+00:00",
+    "fill_price": 1.09166,
+    "fill_time": "2026-12-01T11:40:00+00:00",
+    "r": -0.969697,
+    "r_if_sl": -0.969697,
+    "r_if_tp": 11.060606,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 1.09198,
+    "exit_time": "2026-12-01T11:41:00+00:00",
+    "fill_price": 1.09166,
+    "fill_time": "2026-12-01T11:40:00+00:00",
+    "r": -0.969697,
+    "r_if_sl": -0.969697,
+    "r_if_tp": 11.060606,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "london",
+   "signal": {
+    "action": "SELL",
+    "direction": "bearish",
+    "entry": 1.09165,
+    "id": "EURUSDm:2026-12-01T11:40:00+00:00:fvg_ob_retracement:bearish:M5",
+    "plan_rr": 11.03,
+    "plan_rr_net": 8.68,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 1.09198,
+    "strategy": "fvg_ob_retracement",
+    "symbol": "EURUSDm",
+    "target": 1.08801,
+    "time": "2026-12-01T11:40:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 1.09159,
+    "exit_time": "2026-12-01T12:14:00+00:00",
+    "fill_price": 1.09189,
+    "fill_time": "2026-12-01T11:45:00+00:00",
+    "r": -1.0,
+    "r_if_sl": -1.0,
+    "r_if_tp": 3.6,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 1.09159,
+    "exit_time": "2026-12-01T12:14:00+00:00",
+    "fill_price": 1.09197,
+    "fill_time": "2026-12-01T11:45:00+00:00",
+    "r": -1.266667,
+    "r_if_sl": -1.266667,
+    "r_if_tp": 3.333333,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "london",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 1.09189,
+    "id": "EURUSDm:2026-12-01T11:45:00+00:00:sr_reversal:bullish:M5",
+    "plan_rr": 3.6,
+    "plan_rr_net": 2.63,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 1.09159,
+    "strategy": "sr_reversal",
+    "symbol": "EURUSDm",
+    "target": 1.09297,
+    "time": "2026-12-01T11:45:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 1.09208,
+    "exit_time": "2026-12-01T12:04:00+00:00",
+    "fill_price": 1.09174,
+    "fill_time": "2026-12-01T11:50:00+00:00",
+    "r": -1.0,
+    "r_if_sl": -1.0,
+    "r_if_tp": 10.970588,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 1.09208,
+    "exit_time": "2026-12-01T11:53:00+00:00",
+    "fill_price": 1.09174,
+    "fill_time": "2026-12-01T11:50:00+00:00",
+    "r": -1.0,
+    "r_if_sl": -1.0,
+    "r_if_tp": 10.970588,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "london",
+   "signal": {
+    "action": "SELL",
+    "direction": "bearish",
+    "entry": 1.09174,
+    "id": "EURUSDm:2026-12-01T11:50:00+00:00:sr_reversal:bearish:M5",
+    "plan_rr": 10.97,
+    "plan_rr_net": 8.69,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 1.09208,
+    "strategy": "sr_reversal",
+    "symbol": "EURUSDm",
+    "target": 1.08801,
+    "time": "2026-12-01T11:50:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 1.09211,
+    "exit_time": "2026-12-01T12:31:00+00:00",
+    "fill_price": 1.09158,
+    "fill_time": "2026-12-01T12:15:00+00:00",
+    "r": -1.0,
+    "r_if_sl": -1.0,
+    "r_if_tp": 6.735849,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 1.09211,
+    "exit_time": "2026-12-01T12:30:00+00:00",
+    "fill_price": 1.09158,
+    "fill_time": "2026-12-01T12:15:00+00:00",
+    "r": -1.0,
+    "r_if_sl": -1.0,
+    "r_if_tp": 6.735849,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "new_york",
+   "signal": {
+    "action": "SELL",
+    "direction": "bearish",
+    "entry": 1.09158,
+    "id": "EURUSDm:2026-12-01T12:15:00+00:00:sr_reversal:bearish:M5",
+    "plan_rr": 6.73,
+    "plan_rr_net": 5.72,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 1.09211,
+    "strategy": "sr_reversal",
+    "symbol": "EURUSDm",
+    "target": 1.08801,
+    "time": "2026-12-01T12:15:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 1.09182,
+    "exit_time": "2026-12-01T12:29:00+00:00",
+    "fill_price": 1.09166,
+    "fill_time": "2026-12-01T12:20:00+00:00",
+    "r": -0.888889,
+    "r_if_sl": -0.888889,
+    "r_if_tp": 20.277778,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 1.09182,
+    "exit_time": "2026-12-01T12:22:00+00:00",
+    "fill_price": 1.09166,
+    "fill_time": "2026-12-01T12:20:00+00:00",
+    "r": -0.888889,
+    "r_if_sl": -0.888889,
+    "r_if_tp": 20.277778,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "new_york",
+   "signal": {
+    "action": "SELL",
+    "direction": "bearish",
+    "entry": 1.09164,
+    "id": "EURUSDm:2026-12-01T12:20:00+00:00:fvg_ob_retracement:bearish:M5",
+    "plan_rr": 20.16,
+    "plan_rr_net": 13.65,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 1.09182,
+    "strategy": "fvg_ob_retracement",
+    "symbol": "EURUSDm",
+    "target": 1.08801,
+    "time": "2026-12-01T12:20:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 1.09036,
+    "exit_time": "2026-12-01T13:30:00+00:00",
+    "fill_price": 1.09085,
+    "fill_time": "2026-12-01T13:15:00+00:00",
+    "r": -0.98,
+    "r_if_sl": -0.98,
+    "r_if_tp": 4.24,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 1.09036,
+    "exit_time": "2026-12-01T13:30:00+00:00",
+    "fill_price": 1.09093,
+    "fill_time": "2026-12-01T13:15:00+00:00",
+    "r": -1.14,
+    "r_if_sl": -1.14,
+    "r_if_tp": 4.08,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "new_york",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 1.09086,
+    "id": "EURUSDm:2026-12-01T13:15:00+00:00:sr_reversal:bullish:M5",
+    "plan_rr": 4.22,
+    "plan_rr_net": 3.5,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 1.09036,
+    "strategy": "sr_reversal",
+    "symbol": "EURUSDm",
+    "target": 1.09297,
+    "time": "2026-12-01T13:15:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 1.08562,
+    "exit_time": "2026-12-01T21:02:00+00:00",
+    "fill_price": 1.08657,
+    "fill_time": "2026-12-01T18:45:00+00:00",
+    "r": -0.979381,
+    "r_if_sl": -0.979381,
+    "r_if_tp": 2.546392,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 1.08562,
+    "exit_time": "2026-12-01T21:02:00+00:00",
+    "fill_price": 1.08665,
+    "fill_time": "2026-12-01T18:45:00+00:00",
+    "r": -1.061856,
+    "r_if_sl": -1.061856,
+    "r_if_tp": 2.463918,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "new_york",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 1.08659,
+    "id": "EURUSDm:2026-12-01T18:45:00+00:00:sr_reversal:bullish:M5",
+    "plan_rr": 2.52,
+    "plan_rr_net": 2.25,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 1.08562,
+    "strategy": "sr_reversal",
+    "symbol": "EURUSDm",
+    "target": 1.08904,
+    "time": "2026-12-01T18:45:00+00:00",
+    "timeframe": "M5"
+   }
+  }
+ ]
+}

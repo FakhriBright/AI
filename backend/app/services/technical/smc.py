@@ -53,6 +53,14 @@ MSS ........... a CHoCH (break against the prior structure) that is ALSO
                 a displacement candle in the break direction after that sweep
                 and up to the break bar. Every MSS is a CHoCH; most CHoCH are
                 not MSS.
+External ...... (Stage 6) the same swing / break rules on MAJOR swings only:
+                fractal pivots with `external_swing_lookback` candles on each
+                side (wider pivot separation). result["external"] holds those
+                swings, their BOS / CHoCH ("major" structure) and the external
+                trend. The default events / trend above stay the INTERNAL
+                (minor) structure, unchanged. A minor pullback that breaks an
+                internal swing does not move the external trend unless it also
+                closes beyond a major swing.
 Dealing range . last confirmed swing high + last confirmed swing low;
                 equilibrium = 50 %; premium above 55 %, discount below 45 %
                 (45-55 % = equilibrium band). Price outside the range -> no
@@ -98,6 +106,10 @@ class SMCConfig:
     atr_baseline_window: int = 100
     keep_displacements: int = 6
     keep_mss: int = 4
+    # External (major) structure, Stage 6
+    external_swing_lookback: int = 7
+    keep_external_swings: int = 8
+    keep_external_events: int = 4
 
 
 @dataclass
@@ -578,6 +590,7 @@ def analyze(
         "swings": [], "events": [], "trend": None, "fvgs": [], "order_blocks": [],
         "liquidity": {"pools": [], "sweeps": [], "equal_levels": []}, "dealing_range": None,
         "displacements": [], "mss": [], "atr_baseline": None,
+        "external": {"lookback": cfg.external_swing_lookback, "swings": [], "events": [], "trend": None},
     }
     if len(bars) < 3:
         return result
@@ -590,6 +603,8 @@ def analyze(
     price = current_price if current_price is not None else bars[-1].close
     displacements = detect_displacements(bars, atr, events, fvgs, cfg)
     mss = detect_mss(events, liq["sweeps"], displacements, cfg)
+    ext_swings = confirmed_swings(bars, cfg.external_swing_lookback)
+    ext_events, ext_trend = structure_events(bars, ext_swings)
 
     resting = [p for p in liq["pools"] if p["state"] == "resting"]
     nearest_bsl = min((p for p in resting if p["side"] == "BSL" and p["price"] > price), key=lambda p: p["price"], default=None)
@@ -618,6 +633,16 @@ def analyze(
         "displacements": displacements[-cfg.keep_displacements:],
         "mss": mss[-cfg.keep_mss:],
         "atr_baseline": _atr_baseline(atr, cfg.atr_baseline_window),
+        "external": {
+            "lookback": cfg.external_swing_lookback,
+            "swings": [
+                {"index": s.index, "time": iso(s.time), "price": s.price, "type": s.type, "label": s.label,
+                 "confirmed_time": iso(bars[s.confirmed_index].time)}
+                for s in ext_swings[-cfg.keep_external_swings:]
+            ],
+            "events": [{**e, "scope": "external"} for e in ext_events[-cfg.keep_external_events:]],
+            "trend": ext_trend,
+        },
         "counts": {"fvg": len(fvgs), "order_blocks": len(obs), "events": len(events),
                    "sweeps": len(liq["sweeps"]), "swings": len(swings),
                    "displacements": len(displacements), "mss": len(mss)},

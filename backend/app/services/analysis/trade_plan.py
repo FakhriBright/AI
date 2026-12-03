@@ -93,9 +93,20 @@ class TradePlan:
     # (services/strategy); see apply_strategy_gate.
     strategy_id: str | None = None
     lifecycle_state: str | None = None
+    # Stop integrity (Stage 2): the structural invalidation the stop is built
+    # from, the protective buffer added to it, and the integrity verdict.
+    stop_structural: float | None = None
+    stop_buffer: float | None = None
+    stop_integrity: dict | None = None
+    # Liquidity-aware target (Stage 3): source object of target_price, ranked
+    # alternatives and the reason the primary was chosen.
+    target_source: dict | None = None
+    target_alternatives: list = field(default_factory=list)
+    target_reason: str | None = None
 
 
 RR_EPSILON = 1e-9
+STOP_INTEGRITY_FAILED = "stop_integrity_failed"
 # Plan statuses whose levels are complete enough to be executed (position
 # sizing may still be missing); every other status keeps action WAIT.
 EXECUTABLE_STATUSES = {"ready_for_manual_review", "confirmed_needs_risk"}
@@ -149,6 +160,63 @@ def _round_price(value: float | None, digits: int | None) -> float | None:
     if value is None or digits is None:
         return value
     return round(value, digits)
+
+
+def _round_stop(value: float, digits: int | None, direction: str) -> float:
+    """Broker precision for a stop, rounded AWAY from entry (a BUY stop down,
+    a SELL stop up) so rounding never tightens the risk."""
+    if digits is None:
+        return value
+    scale = 10 ** digits
+    x = value * scale
+    x = math.floor(x + 1e-7) if direction == "bullish" else math.ceil(x - 1e-7)
+    return round(x / scale, digits)
+
+
+def _setting(name: str, default: float | bool):
+    try:
+        from app.core.config import settings
+
+        return getattr(settings, name, default)
+    except Exception:  # noqa: BLE001 - settings unavailable: documented default
+        return default
+
+
+def stop_integrity(
+    direction: str,
+    entry: float,
+    stop: float,
+    cost: float | None,
+    atr: float | None,
+    min_spread_multiple: float | None = None,
+    min_atr_fraction: float | None = None,
+) -> dict:
+    """Is the final stop executable? Every failing rule is listed; a rule
+    whose input is unavailable is reported as skipped, never invented."""
+    k_spread = _setting("min_stop_spread_multiple", 2.0) if min_spread_multiple is None else min_spread_multiple
+    k_atr = _setting("min_stop_atr_fraction", 0.10) if min_atr_fraction is None else min_atr_fraction
+    reasons: list[str] = []
+    skipped: list[str] = []
+    finite = all(v is not None and math.isfinite(v) for v in (entry, stop))
+    dist = abs(entry - stop) if finite else None
+    if not finite:
+        reasons.append("stop or entry is missing / not finite")
+    elif (direction == "bullish" and not stop < entry) or (direction == "bearish" and not stop > entry):
+        reasons.append("stop is on the wrong side of entry")
+    elif dist <= 0:
+        reasons.append("stop distance is zero")
+    if dist and k_spread:
+        if cost is None:
+            skipped.append("spread unavailable: stop-vs-execution-cost rule skipped")
+        elif dist < k_spread * cost - 1e-12:
+            reasons.append(f"stop distance {dist:.10g} < {k_spread:g} x spread {cost:.10g}")
+    if dist and k_atr:
+        if not atr:
+            skipped.append("ATR unavailable: minimum structural distance rule skipped")
+        elif dist < k_atr * atr - 1e-12:
+            reasons.append(f"stop distance {dist:.10g} < {k_atr:g} x ATR {atr:.10g}")
+    return {"ok": not reasons, "distance": dist, "reasons": reasons, "skipped": skipped,
+            "rules": {"min_stop_spread_multiple": k_spread, "min_stop_atr_fraction": k_atr}}
 
 
 def _select_target(
@@ -250,7 +318,10 @@ def build_trade_plan(
     price_digits: int | None = None,
     spread: float | None = None,
     min_rr: float | None = None,
+    target_candidates: list | None = None,
 ) -> TradePlan:
+    """`target_candidates` (analysis/targets.collect_target_candidates):
+    liquidity-aware target selection; None keeps the nearest key-level target."""
     threshold = minimum_rr(min_rr)
     cost = spread if spread is not None and math.isfinite(spread) and spread > 0 else None
     plan = _build_trade_plan(
@@ -267,6 +338,7 @@ def build_trade_plan(
         digits=price_digits,
         cost=cost,
         threshold=threshold,
+        target_candidates=target_candidates,
     )
     plan.trigger_price = _round_price(scenario.trigger_reference, price_digits)
     plan.invalidation_price = _round_price(scenario.invalidation_reference, price_digits)
@@ -332,6 +404,7 @@ def _build_trade_plan(
     digits: int | None,
     cost: float | None,
     threshold: float,
+    target_candidates: list | None = None,
 ) -> TradePlan:
 
     reasons = list(confirmation.reasons)
@@ -421,13 +494,37 @@ def _build_trade_plan(
     # --------------------------------------------------------
 
     entry_price = _round_price(stop_plan.entry_price, digits)
-    stop_price = _round_price(stop_plan.stop_price, digits)
-    stop_distance = _round_price(stop_plan.stop_distance, digits)
+    # Structural invalidation -> optional protective buffer -> broker
+    # precision rounded away from entry. The spread is not added here: the RR
+    # gate charges it (effective_rr), so it is never counted twice.
+    atr = scenario.atr_reference if scenario.atr_reference and scenario.atr_reference > 0 else None
+    buffer = (_setting("stop_buffer_spread_multiple", 0.0) * (cost or 0.0)
+              + _setting("stop_buffer_atr_fraction", 0.0) * (atr or 0.0))
+    structural = stop_plan.stop_price
+    raw_stop = structural - buffer if scenario.direction == "bullish" else structural + buffer
+    stop_price = _round_stop(raw_stop, digits, scenario.direction)
+    stop_distance = _round_price(abs(entry_price - stop_price), digits)
+    integrity = stop_integrity(scenario.direction, entry_price, stop_price, cost, atr)
 
-    target_price = _round_price(
-        _select_target(scenario.direction, stop_plan.entry_price, levels),
-        digits,
-    )
+    target_source = None
+    target_alternatives: list = []
+    target_reason = None
+    if target_candidates is not None and _setting("liquidity_targets_enabled", True):
+        from app.services.analysis.targets import select_target
+
+        sel = select_target(scenario.direction, entry_price, stop_price, cost, threshold, target_candidates)
+        target_reason = sel["reason"]
+        target_alternatives = [{k: a.get(k) for k in ("id", "kind", "timeframe", "price", "rr", "meets_min_rr",
+                                                       "blocked_by")} for a in sel["alternatives"]]
+        if sel["primary"] is not None:
+            target_source = {k: sel["primary"].get(k) for k in ("id", "kind", "timeframe", "label", "price", "rr",
+                                                                "meets_min_rr", "blocked_by", "source")}
+        target_price = _round_price(sel["primary"]["price"], digits) if sel["primary"] else None
+    else:
+        target_price = _round_price(
+            _select_target(scenario.direction, stop_plan.entry_price, levels),
+            digits,
+        )
     rr_ratio: float | None = None
     rr_net: float | None = None
     rr_gate: float | None = None
@@ -465,6 +562,12 @@ def _build_trade_plan(
         rr_net=rr_net,
         confirmation_type=confirmation.confirmation_type,
         stop_method=stop_plan.method,
+        stop_structural=_round_price(structural, digits),
+        stop_buffer=buffer or None,
+        stop_integrity=integrity,
+        target_source=target_source,
+        target_alternatives=target_alternatives,
+        target_reason=target_reason,
         market_bias=market_bias,
         htf_bias=htf_bias,
         intraday_bias=intraday_bias,
@@ -473,6 +576,21 @@ def _build_trade_plan(
         technical_context=technical_context,
         levels_context=levels_context,
     )
+
+    # --------------------------------------------------------
+    # Stop integrity (Stage 2): a stop that is on the wrong side, rounds to
+    # nothing, or is tighter than the execution cost / structural noise
+    # allowance never becomes executable, whatever the nominal RR.
+    # --------------------------------------------------------
+
+    if not integrity["ok"]:
+        warnings.append("Stop integrity failed: " + "; ".join(integrity["reasons"]))
+        return TradePlan(
+            **common,
+            status=STOP_INTEGRITY_FAILED,
+            reasons=reasons + stop_plan.reasons,
+            warnings=warnings,
+        )
 
     # --------------------------------------------------------
     # Complete levels but reward/risk below the configured minimum: the plan
@@ -494,7 +612,23 @@ def _build_trade_plan(
         )
 
     # --------------------------------------------------------
-    # Stop exists but risk calculation unavailable
+    # No valid target: the missing component is the target, whether or not
+    # risk settings exist (sizing is reported as a warning only).
+    # --------------------------------------------------------
+
+    if target_price is None or rr_ratio is None:
+        warnings.append("No valid target beyond entry; trade plan is not actionable")
+        if risk_plan is None:
+            warnings.append("Risk calculation is also unavailable" + (f": {risk_error}" if risk_error else ""))
+        return TradePlan(
+            **common,
+            status="confirmed_needs_target",
+            reasons=reasons + stop_plan.reasons,
+            warnings=warnings,
+        )
+
+    # --------------------------------------------------------
+    # Complete levels but risk calculation unavailable
     # --------------------------------------------------------
 
     if risk_plan is None:
@@ -502,8 +636,6 @@ def _build_trade_plan(
 
         if risk_error:
             warnings.append(f"Risk calculation error: {risk_error}")
-        if target_price is None:
-            warnings.append("No valid target beyond entry")
 
         return TradePlan(
             **common,
@@ -515,15 +647,6 @@ def _build_trade_plan(
     # --------------------------------------------------------
     # Complete trade plan
     # --------------------------------------------------------
-
-    if target_price is None or rr_ratio is None:
-        warnings.append("No valid target beyond entry; trade plan is not actionable")
-        return TradePlan(
-            **common,
-            status="confirmed_needs_target",
-            reasons=reasons + stop_plan.reasons,
-            warnings=warnings,
-        )
 
     return TradePlan(
         **common,

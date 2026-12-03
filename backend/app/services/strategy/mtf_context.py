@@ -85,10 +85,82 @@ def build_mtf_context(
         alignment = "unknown"
 
     return {
+        "unified": unified_bias(smc_reads, timeframe_status, regimes),
         "roles": roles,
         "htf_bias": directions["htf_context"],
         "alignment": alignment,
         "conflicts": conflicts,
         "uncertainty": uncertainty,
         "note": "context only; the Trade Plan action is the single executable decision",
+    }
+
+
+UNIFIED_STATES = ("BULLISH", "BEARISH", "NEUTRAL", "RANGING", "MIXED", "WAITING_FOR_CONFIRMATION")
+
+
+def unified_bias(
+    smc_reads: dict[str, dict[str, Any]],
+    timeframe_status: dict[str, dict[str, Any]],
+    regimes: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """One directional hierarchy (Stage 6), never averaged:
+      D1 / H4 external .. trend of MAJOR swings (smc result["external"])
+      H1 setup .......... internal (minor) structure trend
+      M15 / M5 internal . internal structure trend; M1 refinement
+    htf_bias: D1 and H4 external agree -> that direction; only one known ->
+    that one (partial); they disagree -> "conflicted"; none -> None.
+    state: MIXED (conflicted), WAITING_FOR_CONFIRMATION (HTF direction while
+    the H1 setup structure points the other way: an internal pullback),
+    BULLISH / BEARISH, RANGING (no HTF direction, H4 regime RANGING), NEUTRAL.
+    Only FRESH timeframes contribute; the rest are reported as unavailable."""
+    def fresh(tf: str) -> bool:
+        return (timeframe_status.get(tf) or {}).get("status") == "fresh"
+
+    def ext(tf: str) -> str | None:
+        return ((smc_reads.get(tf) or {}).get("external") or {}).get("trend") if fresh(tf) else None
+
+    def internal(tf: str) -> str | None:
+        return (smc_reads.get(tf) or {}).get("trend") if fresh(tf) else None
+
+    d1, h4 = ext("D1"), ext("H4")
+    known = [x for x in (d1, h4) if x in ("bullish", "bearish")]
+    if len(known) == 2 and known[0] != known[1]:
+        htf = "conflicted"
+    elif known:
+        htf = known[0]
+    else:
+        htf = None
+    setup = internal("H1")
+    lower = {tf: internal(tf) for tf in ("M15", "M5")}
+    notes: list[str] = []
+    if htf == "conflicted":
+        state = "MIXED"
+        notes.append(f"D1 external {d1} vs H4 external {h4}")
+    elif htf in ("bullish", "bearish"):
+        if setup in ("bullish", "bearish") and setup != htf:
+            state = "WAITING_FOR_CONFIRMATION"
+            notes.append(f"H1 internal structure {setup} against the {htf} external HTF bias (internal pullback)")
+        else:
+            state = htf.upper()
+        if len(known) == 1:
+            notes.append("only one of D1 / H4 has an external trend")
+    elif ((regimes.get("H4") or {}).get("regime")) == "RANGING":
+        state = "RANGING"
+    else:
+        state = "NEUTRAL"
+        notes.append("no external D1/H4 structure trend")
+    internal_htf = {tf: internal(tf) for tf in ("D1", "H4")}
+    for tf in ("D1", "H4"):
+        if internal_htf[tf] and ext(tf) and internal_htf[tf] != ext(tf):
+            notes.append(f"{tf} internal structure {internal_htf[tf]} differs from its external {ext(tf)} (minor move)")
+    return {
+        "state": state,
+        "htf_bias": htf,
+        "external": {"D1": d1, "H4": h4},
+        "internal_htf": internal_htf,
+        "setup_H1": setup,
+        "internal": lower,
+        "refinement_M1": internal("M1"),
+        "unavailable": [tf for tf in ("D1", "H4", "H1", "M15", "M5", "M1") if not fresh(tf)],
+        "notes": notes,
     }

@@ -97,10 +97,12 @@ REG = lambda name="TRENDING", d="bullish": {"regime": name, "direction": d}  # n
 MTF = {"htf_bias": "bullish", "roles": {"setup": {"direction": "bullish"}}, "alignment": "aligned"}
 
 
-def cands(reads, price=100.0, regimes=None, mtf=MTF, levels=None):
+def cands(reads, price=100.0, regimes=None, mtf=MTF, levels=None, htf_gating=False):
+    # Detector-level tests run without HTF gating (these fixtures have no
+    # H4/D1 reads); the gate itself is tested in test_trading_intelligence.py.
     ev = build_evidence(reads, NOW, levels=levels)
     regimes = regimes or {tf: REG() for tf in reads}
-    return cand_mod.build_candidates(reads, ev, regimes, mtf, levels, price), ev
+    return cand_mod.build_candidates(reads, ev, regimes, mtf, levels, price, htf_gating=htf_gating), ev
 
 
 def find(cs, sid, direction=None):
@@ -524,10 +526,31 @@ def test_gate_and_full_chain():
     apply_strategy_gate(w, entry_valid=True, strategy_id="x", lifecycle_state="ENTRY_VALID", reason="")
     check("the gate never upgrades a WAIT plan", w.action == "WAIT" and w.status == "rr_below_minimum")
 
+    # Without LTF structure after the zone touch the reaction close alone is
+    # not an entry for an FVG/OB retracement (Stage 5).
     store = lc.LifecycleStore()
     sel, candles = _sel(store, [C()], bar=LAST.isoformat())
     sc = engine.scenario_for(sel, 100.0)
     candles["M5"] = [K(99.5, 98.6, 98.9), K(99.6, 98.5, 99.4)]
+    conf = confirm_scenario(None, sc, 99.0, 99.6, 98.5, 99.4)
+    sp0 = StopPlan(direction="bullish", entry_price=conf.entry_price, stop_price=conf.stop_price,
+                   stop_distance=conf.entry_price - conf.stop_price, method="invalidation_reference", reasons=[])
+    risk0 = SimpleNamespace(risk_percent=1.0, risk_amount=10.0, volume=0.1, estimated_loss=10.0)
+    lv0 = KeyLevels(symbol="T", current_price=100.0, resistances=[LevelZone(price=103.9, low=103.9, high=103.9, level_type="r")])
+    p0 = build_trade_plan("T", sc, conf, stop_plan=sp0, risk_plan=risk0, levels=lv0, price_digits=3, spread=0.02)
+    out0 = engine.finalize(sel, p0, candles, store)
+    check("rejection close without LTF structure: WAITING_CONFIRMATION, plan downgraded to WAIT",
+          out0["lifecycle"]["state"] == "WAITING_CONFIRMATION" and p0.action == "WAIT"
+          and any("LTF structure missing" in r for r in out0["lifecycle"]["reasons"]), out0["lifecycle"])
+
+    store = lc.LifecycleStore()
+    sel, candles = _sel(store, [C()], bar=LAST.isoformat())
+    sc = engine.scenario_for(sel, 100.0)
+    candles["M5"] = [K(99.5, 98.6, 98.9), K(99.6, 98.5, 99.4)]
+    # a bullish M5 BOS after the zone touch (closed-candle event)
+    sel.smc_reads = {"M5": {"events": [{"kind": "BOS", "direction": "bullish", "level": 99.3,
+                                        "break_time": LAST.isoformat(), "break_index": 299}], "mss": []}}
+    sel.tf_status = {"M5": {"status": "fresh"}}
     conf = confirm_scenario(None, sc, 99.0, 99.6, 98.5, 99.4)
     sp = StopPlan(direction="bullish", entry_price=conf.entry_price, stop_price=conf.stop_price,
                   stop_distance=conf.entry_price - conf.stop_price, method="invalidation_reference", reasons=[])

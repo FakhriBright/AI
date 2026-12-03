@@ -40,6 +40,10 @@ export const CATEGORIES = [
   { id: 'events', label: 'Structure Events', types: [
     { id: 'bos', label: 'BOS' }, { id: 'choch', label: 'CHoCH' },
   ] },
+  { id: 'external', label: 'External Structure (major swings)', types: [
+    { id: 'ext_swing', label: 'Major swing high / low' },
+    { id: 'ext_bos', label: 'External BOS' }, { id: 'ext_choch', label: 'External CHoCH' },
+  ] },
   { id: 'imbalance', label: 'Imbalance', types: [{ id: 'fvg', label: 'FVG' }],
     unsupported: ['IFVG', 'BPR', 'Volume Imbalance'] },
   { id: 'liquidity', label: 'Liquidity', types: [
@@ -73,6 +77,7 @@ export const ALL_TYPES = CATEGORIES.flatMap((c) => c.types.map((t) => t.id))
 
 export const HTF_GROUPS = [
   { id: 'structure', label: 'HTF Structure (BOS/CHoCH)', types: ['bos', 'choch'] },
+  { id: 'external', label: 'HTF External Structure (major)', types: ['ext_swing', 'ext_bos', 'ext_choch'] },
   { id: 'fvg', label: 'HTF FVG', types: ['fvg'] },
   { id: 'ob', label: 'HTF Order Block', types: ['ob'] },
   { id: 'trendline', label: 'HTF Trendline', types: ['trendline'] },
@@ -140,6 +145,9 @@ export function overlayType(o) {
   switch (kind) {
     case 'swing': return ['HH', 'HL', 'LH', 'LL'].includes(o.name) ? o.name : 'swing'
     case 'break': return sub === 'choch' ? 'choch' : 'bos'
+    // External (major) structure: own id prefixes, never confused with internal.
+    case 'xswing': return 'ext_swing'
+    case 'xbreak': return sub === 'choch' ? 'ext_choch' : 'ext_bos'
     case 'fvg': return 'fvg'
     case 'ob': return 'ob'
     case 'liq': return ['bsl', 'ssl', 'eqh', 'eql'].includes(sub) ? sub : 'bsl'
@@ -263,10 +271,13 @@ export function applyKeyLevelZones(keyLevels, symbol) {
         symbol, timeframe: tf, layer: 'sr', kind: 'zone',
         name: type === 'supply' ? 'Supply' : 'Demand',
         color: type === 'supply' ? 'bearish' : 'bullish',
-        status: z.is_fresh === false ? 'mitigated' : 'active',
+        // Engine lifecycle (analysis/levels.py zone_state): closed through ->
+        // invalidated, traded into -> mitigated, untouched -> active.
+        status: z.invalidated ? 'invalidated' : z.is_fresh === false ? 'mitigated' : 'active',
         price_low: z.low, price_high: z.high,
         source: 'analysis.levels (key_levels)',
-        meta: { touches: z.touches, fresh: z.is_fresh },
+        meta: { touches: z.touches, fresh: z.is_fresh, invalidated: Boolean(z.invalidated),
+          invalidated_time: z.invalidated_time || null },
       })
     }
   }
@@ -363,7 +374,7 @@ function inRange(o, range) {
  * "Show history" off hides mitigated / taken / broken objects and swing labels
  * older than the last four per kind.
  */
-const STRUCTURE_TYPES = new Set(['HH', 'HL', 'LH', 'LL', 'swing', 'bos', 'choch'])
+const STRUCTURE_TYPES = new Set(['HH', 'HL', 'LH', 'LL', 'swing', 'bos', 'choch', 'ext_swing', 'ext_bos', 'ext_choch'])
 
 export function visibleOverlays(activeTf, prefs, range = null) {
   const tfPrefs = prefs.byTf[activeTf] || {}
@@ -372,8 +383,10 @@ export function visibleOverlays(activeTf, prefs, range = null) {
   const swingRank = new Map()
   const bySwingKind = {}
   for (const o of Object.values(chartStore.engine)) {
-    if (o.id.split(':')[2] !== 'swing') continue
-    const key = `${o.timeframe}:${o.meta?.swing_type}`
+    // Internal and external (major) swings are ranked separately.
+    const prefix = o.id.split(':')[2]
+    if (prefix !== 'swing' && prefix !== 'xswing') continue
+    const key = `${prefix}:${o.timeframe}:${o.meta?.swing_type}`
     ;(bySwingKind[key] ||= []).push(o)
   }
   for (const list of Object.values(bySwingKind)) {
@@ -445,6 +458,9 @@ const FROM = (tf) => TIMEFRAMES.slice(TIMEFRAMES.indexOf(tf))
 const STANDARD_TABLE = {
   HH: ALL_TF, HL: ALL_TF, LH: ALL_TF, LL: ALL_TF, swing: [],
   bos: ALL_TF, choch: ALL_TF,
+  // Own-timeframe external structure on macro charts only; lower charts get it
+  // as subdued HTF context (HTF group "external").
+  ext_swing: FROM('H4'), ext_bos: FROM('H4'), ext_choch: FROM('H4'),
   fvg: ALL_TF,
   ob: FROM('M5'),
   bsl: ALL_TF, ssl: ALL_TF, sweep: ALL_TF,
@@ -462,6 +478,7 @@ const CLEAN_TABLE = {
   ...Object.fromEntries(ALL_TYPES.map((t) => [t, []])),
   HH: ALL_TF, HL: ALL_TF, LH: ALL_TF, LL: ALL_TF,
   bos: ALL_TF, choch: ALL_TF,
+  ext_bos: FROM('H4'), ext_choch: FROM('H4'),
   fvg: ALL_TF, ob: FROM('M5'),
   bsl: ALL_TF, ssl: ALL_TF, sweep: ALL_TF,
   support: FROM('M15'), resistance: FROM('M15'),
@@ -475,11 +492,11 @@ const FULL_TABLE = Object.fromEntries(ALL_TYPES.map((t) => [t, ALL_TF]))
 // `full` keeps its key for saved preferences; it is the DEEP ANALYSIS mode.
 export const PRESETS = {
   clean: { label: 'Clean', table: CLEAN_TABLE, relevantOnly: true, showHistory: false, labels: 'minimal',
-    htf: { structure: false, fvg: false, ob: false, trendline: false, sr: true } },
+    htf: { structure: false, external: true, fvg: false, ob: false, trendline: false, sr: true } },
   standard: { label: 'Standard', table: STANDARD_TABLE, relevantOnly: false, showHistory: false, labels: 'normal',
-    htf: { structure: false, fvg: true, ob: true, trendline: false, sr: true } },
+    htf: { structure: false, external: true, fvg: true, ob: true, trendline: false, sr: true } },
   full: { label: 'Deep Analysis', table: FULL_TABLE, relevantOnly: false, showHistory: true, labels: 'normal',
-    htf: { structure: true, fvg: true, ob: true, trendline: true, sr: true } },
+    htf: { structure: true, external: true, fvg: true, ob: true, trendline: true, sr: true } },
 }
 
 export function presetPrefs(name) {
@@ -495,7 +512,7 @@ export function presetPrefs(name) {
 }
 
 const V1_LAYER_TYPES = {
-  structure: ['HH', 'HL', 'LH', 'LL', 'swing', 'bos', 'choch'],
+  structure: ['HH', 'HL', 'LH', 'LL', 'swing', 'bos', 'choch', 'ext_swing', 'ext_bos', 'ext_choch'],
   fvg: ['fvg'], order_blocks: ['ob'],
   liquidity: ['bsl', 'ssl', 'eqh', 'eql', 'sweep'],
   trendline: ['trendline'], sr: ['support', 'resistance'],

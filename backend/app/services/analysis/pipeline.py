@@ -30,6 +30,8 @@ from app.services.technical.smc import analyze as smc_analyze, point_from_digits
 from app.services.strategy.evidence import build_evidence
 from app.services.strategy.mtf_context import build_mtf_context
 from app.services.strategy.regime import classify_regime
+from app.services.strategy.htf_context import bias_diagnostics
+from app.services.analysis.targets import collect_target_candidates
 from app.services.strategy import engine as strategy_engine
 from app.services.strategy.lifecycle import DEFAULT_STORE, LifecycleStore
 from app.services.ai.base import AIResponse
@@ -363,7 +365,7 @@ async def _build_deterministic_locked(
     try:
         selection = strategy_engine.select(
             symbol, smc_reads, evidence, regimes, mtf, levels, levels.current_price,
-            candles_by_tf, snapshot.generated_at_utc, store,
+            candles_by_tf, snapshot.generated_at_utc, store, market_bias=bias,
         )
     except Exception:
         # A strategy-engine failure must not break the analysis; without a
@@ -458,6 +460,8 @@ async def _build_deterministic_locked(
         stop_error=stop_error,
         price_digits=price_digits,
         spread=spread_cost,
+        # Stage 3: existing liquidity / structure objects as target candidates.
+        target_candidates=collect_target_candidates(smc_reads, levels),
     )
 
     # Stage 4: lifecycle + alerts, and the downgrade-only strategy gate on the
@@ -484,6 +488,7 @@ async def _build_deterministic_locked(
         "evidence": evidence,
         "regimes": regimes,
         "mtf": mtf,
+        "bias_diagnostics": bias_diagnostics(bias, context, smc_reads, mtf),
     }
     ai_context["strategy"] = strategy
 

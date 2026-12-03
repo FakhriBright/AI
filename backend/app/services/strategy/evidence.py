@@ -22,8 +22,12 @@ Status rules:
 Key levels (optional `levels`, analysis/levels.py): per side the nearest
 LEVEL_ITEMS_PER_SIDE support / resistance clusters and demand / supply zones
 (unbroken ones first), timestamped
-with their newest source swing / base candle. A level whose price has been
-broken through is invalid; age rules as above on the source timeframe.
+with their newest source swing / base candle. A support / resistance cluster
+whose price has been broken through is invalid. A demand / supply zone is
+invalid only once a CLOSED candle of its timeframe closed beyond its far edge
+(levels.zone_invalidation, the same rule the target selector uses); a touch or
+an unconfirmed move beyond it does not invalidate, and an invalidated zone
+stays invalid when price returns. Age rules as above on the source timeframe.
 """
 
 from __future__ import annotations
@@ -32,6 +36,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.services.analysis.candles import TIMEFRAME_MINUTES
+from app.services.analysis.levels import zone_state
 from app.services.technical.sessions import kill_zone
 
 STALE_AFTER_BARS = 50
@@ -219,14 +224,22 @@ def levels_evidence(
     for attr, kind, direction in groups:
         kept = 0
         zones = list(_field(levels, attr) or [])
+        sd_zone = kind.endswith("_ZONE")
 
-        def broken_first_last(z: Any) -> bool:
+        def beyond(z: Any) -> bool:
             lo, hi = _field(z, "low"), _field(z, "high")
             return price is not None and lo is not None and hi is not None and (
                 price < lo if direction == "bullish" else price > hi)
 
-        # Unbroken levels first (nearest first, the engine's order), then broken ones.
-        zones.sort(key=broken_first_last)
+        def broken(z: Any) -> bool:
+            if sd_zone:  # closed-candle rule (levels.zone_invalidation), never the live price
+                return bool(_field(z, "invalidated"))
+            return beyond(z)
+
+        # Unbroken levels first (nearest first, the engine's order), then broken
+        # ones; zones price currently trades beyond (not yet closed through) rank
+        # after the ones still ahead, as before.
+        zones.sort(key=lambda z: (broken(z), beyond(z)))
         for zone in zones:
             if kept >= LEVEL_ITEMS_PER_SIDE:
                 break
@@ -235,13 +248,18 @@ def levels_evidence(
                 continue
             kept += 1
             tf = _field(zone, "time_timeframe")
-            broken = price is not None and (price < low if direction == "bullish" else price > high)
             fresh_tf = (timeframes.get(tf or "") or {}).get("status") == "fresh"
             fr = age_in_bars(_field(zone, "time_utc"), tf, smc_reads.get(tf or ""))
+            side = "below" if direction == "bullish" else "above"
+            if sd_zone:
+                inv_time = _utc(_field(zone, "invalidated_time"))
+                dead_why = f"closed {side} the zone" + (f" at {inv_time.isoformat()}" if inv_time else "")
+            else:
+                dead_why = f"price broke {side} the level"
             if _utc(_field(zone, "time_utc")) is None:
                 st, why = "unknown", "no source time"
             else:
-                st, why = _status(not broken, fr, fresh_tf, f"price broke {'below' if direction == 'bullish' else 'above'} the level")
+                st, why = _status(not broken(zone), fr, fresh_tf, dead_why)
             far = low if direction == "bullish" else high
             items.append({
                 "id": level_evidence_id(kind, zone), "type": kind, "timeframe": tf or "MTF",
@@ -250,8 +268,9 @@ def levels_evidence(
                 "low": low, "high": high, "price": _field(zone, "price"),
                 "status": st, "reason": why, "freshness_bars": fr,
                 "strength": {"touches": _field(zone, "touches"), "untouched": bool(_field(zone, "is_fresh"))}
-                if kind.endswith("_ZONE") else {"touches": _field(zone, "touches")},
-                "detail": {"timeframes": list(_field(zone, "timeframes") or [])},
+                if sd_zone else {"touches": _field(zone, "touches")},
+                "detail": {"timeframes": list(_field(zone, "timeframes") or []),
+                           **({"state": zone_state(zone)} if sd_zone else {})},
                 "invalidation": {"condition": f"close {'below' if direction == 'bullish' else 'above'} the level",
                                  "price": far},
             })

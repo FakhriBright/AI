@@ -102,9 +102,12 @@ def compute_state(
     candles: list[Any],
     plan: dict[str, Any],
     plan_carried: bool,
+    structure: dict[str, Any] | None = None,
 ) -> tuple[str, list[str]]:
     """Lifecycle state of one candidate from its confirmation-timeframe CLOSED
-    candles and the Trade Plan (pure function)."""
+    candles and the Trade Plan (pure function). `structure` = the strategy's
+    LTF structural confirmation (ltf_confirmation.evaluate); when given and
+    not satisfied, a reaction close alone stays WAITING_CONFIRMATION."""
     if not candidate.get("eligible"):
         state = "INVALIDATED" if candidate.get("invalidated") else "EXPIRED"
         return state, list(candidate.get("blockers") or [])
@@ -124,6 +127,8 @@ def compute_state(
         conf_status = candidate.get("confirmation_tf_status", "fresh")
         if conf_status != "fresh":
             blockers.append(f"{candidate.get('confirmation_tf')} confirmation data {conf_status}")
+        if structure is not None and not structure.get("satisfied"):
+            blockers += [f"LTF structure missing: {m}" for m in structure.get("missing") or ["not confirmed"]]
         action = plan.get("action")
         if not plan_carried:
             blockers.append("the Trade Plan is not built from this strategy")

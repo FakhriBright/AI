@@ -1,0 +1,1199 @@
+{
+ "assumptions": [
+  "OHLC are Bid prices; Ask = Bid + bar spread (points x point) for the whole bar",
+  "missing bar spread = 0 (trade flagged spread_missing)",
+  "market fill at the open of the first M1 bar opening at/after the signal (next_bar_open)",
+  "a market fill already beyond SL or TP is not taken (rejected_at_fill)",
+  "SL and TP both reachable in one M1 bar = ambiguous (intrabar order unknown)",
+  "gap through SL exits at the bar open; gap through TP exits at TP (no positive slippage)",
+  "limit orders fill at the limit price (no improvement); SL beyond the limit cannot be reached before the fill",
+  "no commission, no swap, no slippage beyond the gap rule (data unavailable)",
+  "each signal is evaluated independently (no position limits, netting or overlap rules)",
+  "R = |plan entry - plan stop|; money P&L not computed (no position sizing)"
+ ],
+ "config": {
+  "cancel_if_target_before_fill": true,
+  "fill_mode": "next_bar_open",
+  "limit_expiry_minutes": 60,
+  "max_hold_minutes": null,
+  "sessions_utc": [
+   [
+    "asia",
+    0,
+    7
+   ],
+   [
+    "london",
+    7,
+    12
+   ],
+   [
+    "new_york",
+    12,
+    21
+   ],
+   [
+    "off_hours",
+    21,
+    24
+   ]
+  ]
+ },
+ "dataset_id": "sha256:09d5b2ce87901a779dcc2c93f04f7ee998602578938e06215733a27a5cf467e2",
+ "environment": {
+  "iana_tz_new_york": true,
+  "platform": "linux",
+  "python": "3.12.16"
+ },
+ "evaluator_version": "1",
+ "metrics": {
+  "by": {
+   "direction": {
+    "bearish": {
+     "ambiguous": 0,
+     "avg_loss_r": -0.940159,
+     "avg_r": 0.790507,
+     "avg_win_r": 2.521172,
+     "expectancy_r": 0.790507,
+     "filled": 2,
+     "losses": 1,
+     "max_drawdown_r": 0.940159,
+     "profit_factor": 2.681644,
+     "resolved": 2,
+     "signals": 2,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 1,
+      "tp_hit": 1
+     },
+     "total_r": 1.581013,
+     "total_r_if_ambiguous_all_sl": 1.581013,
+     "total_r_if_ambiguous_all_tp": 1.581013,
+     "unresolved": 0,
+     "win_rate": 0.5,
+     "wins": 1
+    },
+    "bullish": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.065606,
+     "avg_r": 0.339088,
+     "avg_win_r": 4.08494,
+     "expectancy_r": 0.339088,
+     "filled": 14,
+     "losses": 8,
+     "max_drawdown_r": 5.433696,
+     "profit_factor": 1.437541,
+     "resolved": 11,
+     "signals": 14,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 8,
+      "tp_hit": 3,
+      "unresolved": 3
+     },
+     "total_r": 3.729973,
+     "total_r_if_ambiguous_all_sl": 3.729973,
+     "total_r_if_ambiguous_all_tp": 3.729973,
+     "unresolved": 3,
+     "win_rate": 0.272727,
+     "wins": 3
+    }
+   },
+   "session": {
+    "asia": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.050923,
+     "avg_r": 0.661031,
+     "avg_win_r": 4.08494,
+     "expectancy_r": 0.661031,
+     "filled": 12,
+     "losses": 6,
+     "max_drawdown_r": 3.214388,
+     "profit_factor": 1.943501,
+     "resolved": 9,
+     "signals": 12,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 6,
+      "tp_hit": 3,
+      "unresolved": 3
+     },
+     "total_r": 5.949281,
+     "total_r_if_ambiguous_all_sl": 5.949281,
+     "total_r_if_ambiguous_all_tp": 5.949281,
+     "unresolved": 3,
+     "win_rate": 0.333333,
+     "wins": 3
+    },
+    "london": {
+     "ambiguous": 0,
+     "avg_loss_r": null,
+     "avg_r": 2.521172,
+     "avg_win_r": 2.521172,
+     "expectancy_r": 2.521172,
+     "filled": 1,
+     "losses": 0,
+     "max_drawdown_r": 0.0,
+     "profit_factor": null,
+     "resolved": 1,
+     "signals": 1,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "tp_hit": 1
+     },
+     "total_r": 2.521172,
+     "total_r_if_ambiguous_all_sl": 2.521172,
+     "total_r_if_ambiguous_all_tp": 2.521172,
+     "unresolved": 0,
+     "win_rate": 1.0,
+     "wins": 1
+    },
+    "new_york": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.001976,
+     "avg_r": -1.001976,
+     "avg_win_r": null,
+     "expectancy_r": -1.001976,
+     "filled": 2,
+     "losses": 2,
+     "max_drawdown_r": 2.003952,
+     "profit_factor": 0.0,
+     "resolved": 2,
+     "signals": 2,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 2
+     },
+     "total_r": -2.003952,
+     "total_r_if_ambiguous_all_sl": -2.003952,
+     "total_r_if_ambiguous_all_tp": -2.003952,
+     "unresolved": 0,
+     "win_rate": 0.0,
+     "wins": 0
+    },
+    "off_hours": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.155515,
+     "avg_r": -1.155515,
+     "avg_win_r": null,
+     "expectancy_r": -1.155515,
+     "filled": 1,
+     "losses": 1,
+     "max_drawdown_r": 1.155515,
+     "profit_factor": 0.0,
+     "resolved": 1,
+     "signals": 1,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 1
+     },
+     "total_r": -1.155515,
+     "total_r_if_ambiguous_all_sl": -1.155515,
+     "total_r_if_ambiguous_all_tp": -1.155515,
+     "unresolved": 0,
+     "win_rate": 0.0,
+     "wins": 0
+    }
+   },
+   "strategy": {
+    "breakout_continuation": {
+     "ambiguous": 0,
+     "avg_loss_r": null,
+     "avg_r": 2.521172,
+     "avg_win_r": 2.521172,
+     "expectancy_r": 2.521172,
+     "filled": 1,
+     "losses": 0,
+     "max_drawdown_r": 0.0,
+     "profit_factor": null,
+     "resolved": 1,
+     "signals": 1,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "tp_hit": 1
+     },
+     "total_r": 2.521172,
+     "total_r_if_ambiguous_all_sl": 2.521172,
+     "total_r_if_ambiguous_all_tp": 2.521172,
+     "unresolved": 0,
+     "win_rate": 1.0,
+     "wins": 1
+    },
+    "fvg_ob_retracement": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.078645,
+     "avg_r": 1.60608,
+     "avg_win_r": 4.290805,
+     "expectancy_r": 1.60608,
+     "filled": 5,
+     "losses": 2,
+     "max_drawdown_r": 1.125637,
+     "profit_factor": 3.97796,
+     "resolved": 4,
+     "signals": 5,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 2,
+      "tp_hit": 2,
+      "unresolved": 1
+     },
+     "total_r": 6.42432,
+     "total_r_if_ambiguous_all_sl": 6.42432,
+     "total_r_if_ambiguous_all_tp": 6.42432,
+     "unresolved": 1,
+     "win_rate": 0.5,
+     "wins": 2
+    },
+    "liquidity_sweep_reversal": {
+     "ambiguous": 0,
+     "avg_loss_r": null,
+     "avg_r": null,
+     "avg_win_r": null,
+     "expectancy_r": null,
+     "filled": 1,
+     "losses": 0,
+     "max_drawdown_r": 0.0,
+     "note": "no resolved trades: win rate / expectancy not computable",
+     "profit_factor": null,
+     "resolved": 0,
+     "signals": 1,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "unresolved": 1
+     },
+     "total_r": 0,
+     "total_r_if_ambiguous_all_sl": 0,
+     "total_r_if_ambiguous_all_tp": 0,
+     "unresolved": 1,
+     "win_rate": null,
+     "wins": 0
+    },
+    "market_structure_reversal": {
+     "ambiguous": 0,
+     "avg_loss_r": null,
+     "avg_r": null,
+     "avg_win_r": null,
+     "expectancy_r": null,
+     "filled": 1,
+     "losses": 0,
+     "max_drawdown_r": 0.0,
+     "note": "no resolved trades: win rate / expectancy not computable",
+     "profit_factor": null,
+     "resolved": 0,
+     "signals": 1,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "unresolved": 1
+     },
+     "total_r": 0,
+     "total_r_if_ambiguous_all_sl": 0,
+     "total_r_if_ambiguous_all_tp": 0,
+     "unresolved": 1,
+     "win_rate": null,
+     "wins": 0
+    },
+    "sr_reversal": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.044506,
+     "avg_r": -1.044506,
+     "avg_win_r": null,
+     "expectancy_r": -1.044506,
+     "filled": 5,
+     "losses": 5,
+     "max_drawdown_r": 5.222531,
+     "profit_factor": 0.0,
+     "resolved": 5,
+     "signals": 5,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 5
+     },
+     "total_r": -5.222531,
+     "total_r_if_ambiguous_all_sl": -5.222531,
+     "total_r_if_ambiguous_all_tp": -5.222531,
+     "unresolved": 0,
+     "win_rate": 0.0,
+     "wins": 0
+    },
+    "supply_demand_reaction": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.04149,
+     "avg_r": -1.04149,
+     "avg_win_r": null,
+     "expectancy_r": -1.04149,
+     "filled": 1,
+     "losses": 1,
+     "max_drawdown_r": 1.04149,
+     "profit_factor": 0.0,
+     "resolved": 1,
+     "signals": 1,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 1
+     },
+     "total_r": -1.04149,
+     "total_r_if_ambiguous_all_sl": -1.04149,
+     "total_r_if_ambiguous_all_tp": -1.04149,
+     "unresolved": 0,
+     "win_rate": 0.0,
+     "wins": 0
+    },
+    "volatility_expansion": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.043695,
+     "avg_r": 1.314758,
+     "avg_win_r": 3.67321,
+     "expectancy_r": 1.314758,
+     "filled": 2,
+     "losses": 1,
+     "max_drawdown_r": 1.043695,
+     "profit_factor": 3.519429,
+     "resolved": 2,
+     "signals": 2,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 1,
+      "tp_hit": 1
+     },
+     "total_r": 2.629515,
+     "total_r_if_ambiguous_all_sl": 2.629515,
+     "total_r_if_ambiguous_all_tp": 2.629515,
+     "unresolved": 0,
+     "win_rate": 0.5,
+     "wins": 1
+    }
+   },
+   "symbol": {
+    "XAUUSDm": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.051667,
+     "avg_r": 0.408537,
+     "avg_win_r": 3.693998,
+     "expectancy_r": 0.408537,
+     "filled": 16,
+     "losses": 9,
+     "max_drawdown_r": 6.373855,
+     "profit_factor": 1.561118,
+     "resolved": 13,
+     "signals": 16,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 9,
+      "tp_hit": 4,
+      "unresolved": 3
+     },
+     "total_r": 5.310986,
+     "total_r_if_ambiguous_all_sl": 5.310986,
+     "total_r_if_ambiguous_all_tp": 5.310986,
+     "unresolved": 3,
+     "win_rate": 0.307692,
+     "wins": 4
+    }
+   },
+   "timeframe": {
+    "M15": {
+     "ambiguous": 0,
+     "avg_loss_r": null,
+     "avg_r": 2.521172,
+     "avg_win_r": 2.521172,
+     "expectancy_r": 2.521172,
+     "filled": 1,
+     "losses": 0,
+     "max_drawdown_r": 0.0,
+     "profit_factor": null,
+     "resolved": 1,
+     "signals": 1,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "tp_hit": 1
+     },
+     "total_r": 2.521172,
+     "total_r_if_ambiguous_all_sl": 2.521172,
+     "total_r_if_ambiguous_all_tp": 2.521172,
+     "unresolved": 0,
+     "win_rate": 1.0,
+     "wins": 1
+    },
+    "M5": {
+     "ambiguous": 0,
+     "avg_loss_r": -1.051667,
+     "avg_r": 0.232485,
+     "avg_win_r": 4.08494,
+     "expectancy_r": 0.232485,
+     "filled": 15,
+     "losses": 9,
+     "max_drawdown_r": 6.373855,
+     "profit_factor": 1.29475,
+     "resolved": 12,
+     "signals": 15,
+     "spread_missing_trades": 0,
+     "status_counts": {
+      "sl_hit": 9,
+      "tp_hit": 3,
+      "unresolved": 3
+     },
+     "total_r": 2.789814,
+     "total_r_if_ambiguous_all_sl": 2.789814,
+     "total_r_if_ambiguous_all_tp": 2.789814,
+     "unresolved": 3,
+     "win_rate": 0.25,
+     "wins": 3
+    }
+   }
+  },
+  "gross": {
+   "ambiguous": 0,
+   "avg_loss_r": -1.004535,
+   "avg_r": 0.459033,
+   "avg_win_r": 3.752061,
+   "expectancy_r": 0.459033,
+   "filled": 16,
+   "losses": 9,
+   "max_drawdown_r": 6.05029,
+   "profit_factor": 1.660054,
+   "resolved": 13,
+   "signals": 16,
+   "spread_missing_trades": 0,
+   "status_counts": {
+    "sl_hit": 9,
+    "tp_hit": 4,
+    "unresolved": 3
+   },
+   "total_r": 5.967425,
+   "total_r_if_ambiguous_all_sl": 5.967425,
+   "total_r_if_ambiguous_all_tp": 5.967425,
+   "unresolved": 3,
+   "win_rate": 0.307692,
+   "wins": 4
+  },
+  "net": {
+   "ambiguous": 0,
+   "avg_loss_r": -1.051667,
+   "avg_r": 0.408537,
+   "avg_win_r": 3.693998,
+   "expectancy_r": 0.408537,
+   "filled": 16,
+   "losses": 9,
+   "max_drawdown_r": 6.373855,
+   "profit_factor": 1.561118,
+   "resolved": 13,
+   "signals": 16,
+   "spread_missing_trades": 0,
+   "status_counts": {
+    "sl_hit": 9,
+    "tp_hit": 4,
+    "unresolved": 3
+   },
+   "total_r": 5.310986,
+   "total_r_if_ambiguous_all_sl": 5.310986,
+   "total_r_if_ambiguous_all_tp": 5.310986,
+   "unresolved": 3,
+   "win_rate": 0.307692,
+   "wins": 4
+  }
+ },
+ "replay": {
+  "end": null,
+  "errors": {},
+  "evaluated": 504,
+  "hours": 44.0,
+  "plan_statuses": {
+   "confirmed_needs_risk": 16,
+   "rr_below_minimum": 17,
+   "stop_integrity_failed": 2,
+   "strategy_not_confirmed": 168,
+   "waiting": 301
+  },
+  "rejected_transitions": 0,
+  "signals": 16,
+  "steps": 504,
+  "symbol": "XAUUSDm",
+  "violation_messages": [],
+  "violations": 0,
+  "window_utc": [
+   "2026-11-30T11:25:00+00:00",
+   "2026-12-02T07:25:00+00:00"
+  ]
+ },
+ "result_id": "sha256:66994624f8b9b7c2dc601efd879b4c2301fb06773e6a2dd90154553105a3e82f",
+ "trades": [
+  {
+   "gross": {
+    "exit_price": 3607.315,
+    "exit_time": "2026-12-01T00:10:00+00:00",
+    "fill_price": 3657.746,
+    "fill_time": "2026-11-30T11:40:00+00:00",
+    "r": 2.521172,
+    "r_if_sl": -1.004249,
+    "r_if_tp": 2.521172,
+    "reason": null,
+    "spread_missing": false,
+    "status": "tp_hit"
+   },
+   "net": {
+    "exit_price": 3607.315,
+    "exit_time": "2026-12-01T00:10:00+00:00",
+    "fill_price": 3657.746,
+    "fill_time": "2026-11-30T11:40:00+00:00",
+    "r": 2.521172,
+    "r_if_sl": -1.004249,
+    "r_if_tp": 2.521172,
+    "reason": null,
+    "spread_missing": false,
+    "status": "tp_hit"
+   },
+   "session": "london",
+   "signal": {
+    "action": "SELL",
+    "direction": "bearish",
+    "entry": 3657.831,
+    "id": "XAUUSDm:2026-11-30T11:40:00+00:00:breakout_continuation:bearish:M15",
+    "plan_rr": 2.52,
+    "plan_rr_net": 2.49,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3677.834,
+    "strategy": "breakout_continuation",
+    "symbol": "XAUUSDm",
+    "target": 3607.315,
+    "time": "2026-11-30T11:40:00+00:00",
+    "timeframe": "M15"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 3606.874,
+    "exit_time": "2026-12-01T01:22:00+00:00",
+    "fill_price": 3614.532,
+    "fill_time": "2026-12-01T01:05:00+00:00",
+    "r": -0.992097,
+    "r_if_sl": -0.992097,
+    "r_if_tp": 5.658116,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 3606.874,
+    "exit_time": "2026-12-01T01:22:00+00:00",
+    "fill_price": 3614.732,
+    "fill_time": "2026-12-01T01:05:00+00:00",
+    "r": -1.018008,
+    "r_if_sl": -1.018008,
+    "r_if_tp": 5.632206,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "asia",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 3614.593,
+    "id": "XAUUSDm:2026-12-01T01:05:00+00:00:sr_reversal:bullish:M5",
+    "plan_rr": 5.65,
+    "plan_rr_net": 5.48,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3606.874,
+    "strategy": "sr_reversal",
+    "symbol": "XAUUSDm",
+    "target": 3658.207,
+    "time": "2026-12-01T01:05:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 3658.207,
+    "exit_time": "2026-12-01T09:30:00+00:00",
+    "fill_price": 3616.463,
+    "fill_time": "2026-12-01T02:45:00+00:00",
+    "r": 3.690893,
+    "r_if_sl": -1.004863,
+    "r_if_tp": 3.690893,
+    "reason": null,
+    "spread_missing": false,
+    "status": "tp_hit"
+   },
+   "net": {
+    "exit_price": 3658.207,
+    "exit_time": "2026-12-01T09:30:00+00:00",
+    "fill_price": 3616.663,
+    "fill_time": "2026-12-01T02:45:00+00:00",
+    "r": 3.67321,
+    "r_if_sl": -1.022546,
+    "r_if_tp": 3.67321,
+    "reason": null,
+    "spread_missing": false,
+    "status": "tp_hit"
+   },
+   "session": "asia",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 3616.408,
+    "id": "XAUUSDm:2026-12-01T02:45:00+00:00:volatility_expansion:bullish:M5",
+    "plan_rr": 3.69,
+    "plan_rr_net": 3.61,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3605.098,
+    "strategy": "volatility_expansion",
+    "symbol": "XAUUSDm",
+    "target": 3658.207,
+    "time": "2026-12-01T02:45:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 3661.919,
+    "exit_time": "2026-12-01T12:10:00+00:00",
+    "fill_price": 3659.311,
+    "fill_time": "2026-12-01T12:00:00+00:00",
+    "r": -0.940159,
+    "r_if_sl": -0.940159,
+    "r_if_tp": 4.728551,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 3661.919,
+    "exit_time": "2026-12-01T12:10:00+00:00",
+    "fill_price": 3659.311,
+    "fill_time": "2026-12-01T12:00:00+00:00",
+    "r": -0.940159,
+    "r_if_sl": -0.940159,
+    "r_if_tp": 4.728551,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "new_york",
+   "signal": {
+    "action": "SELL",
+    "direction": "bearish",
+    "entry": 3659.145,
+    "id": "XAUUSDm:2026-12-01T12:00:00+00:00:sr_reversal:bearish:M5",
+    "plan_rr": 4.66,
+    "plan_rr_net": 4.28,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3661.919,
+    "strategy": "sr_reversal",
+    "symbol": "XAUUSDm",
+    "target": 3646.194,
+    "time": "2026-12-01T12:00:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 3596.846,
+    "exit_time": "2026-12-01T23:48:00+00:00",
+    "fill_price": 3601.632,
+    "fill_time": "2026-12-01T18:10:00+00:00",
+    "r": -1.021122,
+    "r_if_sl": -1.021122,
+    "r_if_tp": 50.144655,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 3596.846,
+    "exit_time": "2026-12-01T23:48:00+00:00",
+    "fill_price": 3601.832,
+    "fill_time": "2026-12-01T18:10:00+00:00",
+    "r": -1.063793,
+    "r_if_sl": -1.063793,
+    "r_if_tp": 50.101984,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "new_york",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 3601.533,
+    "id": "XAUUSDm:2026-12-01T18:10:00+00:00:sr_reversal:bullish:M5",
+    "plan_rr": 50.16,
+    "plan_rr_net": 48.07,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3596.846,
+    "strategy": "sr_reversal",
+    "symbol": "XAUUSDm",
+    "target": 3836.66,
+    "time": "2026-12-01T18:10:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 3603.663,
+    "exit_time": "2026-12-01T23:26:00+00:00",
+    "fill_price": 3605.38,
+    "fill_time": "2026-12-01T23:10:00+00:00",
+    "r": -1.034961,
+    "r_if_sl": -1.034961,
+    "r_if_tp": 139.409283,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 3603.663,
+    "exit_time": "2026-12-01T23:26:00+00:00",
+    "fill_price": 3605.58,
+    "fill_time": "2026-12-01T23:10:00+00:00",
+    "r": -1.155515,
+    "r_if_sl": -1.155515,
+    "r_if_tp": 139.288728,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "off_hours",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 3605.322,
+    "id": "XAUUSDm:2026-12-01T23:10:00+00:00:sr_reversal:bullish:M5",
+    "plan_rr": 139.44,
+    "plan_rr_net": 124.33,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3603.663,
+    "strategy": "sr_reversal",
+    "symbol": "XAUUSDm",
+    "target": 3836.66,
+    "time": "2026-12-01T23:10:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 3575.469,
+    "exit_time": "2026-12-02T02:57:00+00:00",
+    "fill_price": 3587.594,
+    "fill_time": "2026-12-02T02:50:00+00:00",
+    "r": -1.026759,
+    "r_if_sl": -1.026759,
+    "r_if_tp": 21.091202,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 3575.469,
+    "exit_time": "2026-12-02T02:57:00+00:00",
+    "fill_price": 3587.794,
+    "fill_time": "2026-12-02T02:50:00+00:00",
+    "r": -1.043695,
+    "r_if_sl": -1.043695,
+    "r_if_tp": 21.074265,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "asia",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 3587.278,
+    "id": "XAUUSDm:2026-12-02T02:50:00+00:00:volatility_expansion:bullish:M5",
+    "plan_rr": 21.11,
+    "plan_rr_net": 20.74,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3575.469,
+    "strategy": "volatility_expansion",
+    "symbol": "XAUUSDm",
+    "target": 3836.66,
+    "time": "2026-12-02T02:50:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 3574.944,
+    "exit_time": "2026-12-02T03:35:00+00:00",
+    "fill_price": 3578.316,
+    "fill_time": "2026-12-02T03:30:00+00:00",
+    "r": -0.986542,
+    "r_if_sl": -0.986542,
+    "r_if_tp": 8.484201,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 3574.944,
+    "exit_time": "2026-12-02T03:35:00+00:00",
+    "fill_price": 3578.516,
+    "fill_time": "2026-12-02T03:30:00+00:00",
+    "r": -1.045056,
+    "r_if_sl": -1.045056,
+    "r_if_tp": 8.425688,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "asia",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 3578.362,
+    "id": "XAUUSDm:2026-12-02T03:30:00+00:00:sr_reversal:bullish:M5",
+    "plan_rr": 8.47,
+    "plan_rr_net": 7.94,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3574.944,
+    "strategy": "sr_reversal",
+    "symbol": "XAUUSDm",
+    "target": 3607.315,
+    "time": "2026-12-02T03:30:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": null,
+    "exit_time": null,
+    "fill_price": 3591.539,
+    "fill_time": "2026-12-02T04:10:00+00:00",
+    "open_r_at_data_end": 0.840178,
+    "r": null,
+    "r_if_sl": -0.999617,
+    "r_if_tp": 11.746825,
+    "reason": "data ended before SL or TP",
+    "spread_missing": false,
+    "status": "unresolved"
+   },
+   "net": {
+    "exit_price": null,
+    "exit_time": null,
+    "fill_price": 3591.739,
+    "fill_time": "2026-12-02T04:10:00+00:00",
+    "open_r_at_data_end": 0.830594,
+    "r": null,
+    "r_if_sl": -1.009201,
+    "r_if_tp": 11.737241,
+    "reason": "data ended before SL or TP",
+    "spread_missing": false,
+    "status": "unresolved"
+   },
+   "session": "asia",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 3591.547,
+    "id": "XAUUSDm:2026-12-02T04:10:00+00:00:market_structure_reversal:bullish:M5",
+    "plan_rr": 11.74,
+    "plan_rr_net": 11.62,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3570.68,
+    "strategy": "market_structure_reversal",
+    "symbol": "XAUUSDm",
+    "target": 3836.66,
+    "time": "2026-12-02T04:10:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": null,
+    "exit_time": null,
+    "fill_price": 3594.604,
+    "fill_time": "2026-12-02T04:15:00+00:00",
+    "open_r_at_data_end": 0.603596,
+    "r": null,
+    "r_if_sl": -0.998164,
+    "r_if_tp": 10.099132,
+    "reason": "data ended before SL or TP",
+    "spread_missing": false,
+    "status": "unresolved"
+   },
+   "net": {
+    "exit_price": null,
+    "exit_time": null,
+    "fill_price": 3594.804,
+    "fill_time": "2026-12-02T04:15:00+00:00",
+    "open_r_at_data_end": 0.595252,
+    "r": null,
+    "r_if_sl": -1.006509,
+    "r_if_tp": 10.090788,
+    "reason": "data ended before SL or TP",
+    "spread_missing": false,
+    "status": "unresolved"
+   },
+   "session": "asia",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 3594.648,
+    "id": "XAUUSDm:2026-12-02T04:15:00+00:00:liquidity_sweep_reversal:bullish:M5",
+    "plan_rr": 10.09,
+    "plan_rr_net": 10.0,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3570.68,
+    "strategy": "liquidity_sweep_reversal",
+    "symbol": "XAUUSDm",
+    "target": 3836.66,
+    "time": "2026-12-02T04:15:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 3607.315,
+    "exit_time": "2026-12-02T05:16:00+00:00",
+    "fill_price": 3597.395,
+    "fill_time": "2026-12-02T04:25:00+00:00",
+    "r": 3.843472,
+    "r_if_sl": -0.980628,
+    "r_if_tp": 3.843472,
+    "reason": null,
+    "spread_missing": false,
+    "status": "tp_hit"
+   },
+   "net": {
+    "exit_price": 3607.315,
+    "exit_time": "2026-12-02T05:16:00+00:00",
+    "fill_price": 3597.595,
+    "fill_time": "2026-12-02T04:25:00+00:00",
+    "r": 3.765982,
+    "r_if_sl": -1.058117,
+    "r_if_tp": 3.765982,
+    "reason": null,
+    "spread_missing": false,
+    "status": "tp_hit"
+   },
+   "session": "asia",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 3597.445,
+    "id": "XAUUSDm:2026-12-02T04:25:00+00:00:fvg_ob_retracement:bullish:M5",
+    "plan_rr": 3.82,
+    "plan_rr_net": 3.47,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3594.864,
+    "strategy": "fvg_ob_retracement",
+    "symbol": "XAUUSDm",
+    "target": 3607.315,
+    "time": "2026-12-02T04:25:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 3607.315,
+    "exit_time": "2026-12-02T05:16:00+00:00",
+    "fill_price": 3600.089,
+    "fill_time": "2026-12-02T04:40:00+00:00",
+    "r": 4.952707,
+    "r_if_sl": -1.063742,
+    "r_if_tp": 4.952707,
+    "reason": null,
+    "spread_missing": false,
+    "status": "tp_hit"
+   },
+   "net": {
+    "exit_price": 3607.315,
+    "exit_time": "2026-12-02T05:16:00+00:00",
+    "fill_price": 3600.289,
+    "fill_time": "2026-12-02T04:40:00+00:00",
+    "r": 4.815627,
+    "r_if_sl": -1.200822,
+    "r_if_tp": 4.815627,
+    "reason": null,
+    "spread_missing": false,
+    "status": "tp_hit"
+   },
+   "session": "asia",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 3599.996,
+    "id": "XAUUSDm:2026-12-02T04:40:00+00:00:fvg_ob_retracement:bullish:M5",
+    "plan_rr": 5.01,
+    "plan_rr_net": 4.29,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3598.537,
+    "strategy": "fvg_ob_retracement",
+    "symbol": "XAUUSDm",
+    "target": 3607.315,
+    "time": "2026-12-02T04:40:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 3602.015,
+    "exit_time": "2026-12-02T04:58:00+00:00",
+    "fill_price": 3604.467,
+    "fill_time": "2026-12-02T04:50:00+00:00",
+    "r": -1.040747,
+    "r_if_sl": -1.040747,
+    "r_if_tp": 98.553905,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 3602.015,
+    "exit_time": "2026-12-02T04:58:00+00:00",
+    "fill_price": 3604.667,
+    "fill_time": "2026-12-02T04:50:00+00:00",
+    "r": -1.125637,
+    "r_if_sl": -1.125637,
+    "r_if_tp": 98.469015,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "asia",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 3604.371,
+    "id": "XAUUSDm:2026-12-02T04:50:00+00:00:fvg_ob_retracement:bullish:M5",
+    "plan_rr": 98.59,
+    "plan_rr_net": 90.8,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3602.015,
+    "strategy": "fvg_ob_retracement",
+    "symbol": "XAUUSDm",
+    "target": 3836.66,
+    "time": "2026-12-02T04:50:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 3602.656,
+    "exit_time": "2026-12-02T05:43:00+00:00",
+    "fill_price": 3608.606,
+    "fill_time": "2026-12-02T05:20:00+00:00",
+    "r": -1.007621,
+    "r_if_sl": -1.007621,
+    "r_if_tp": 5.426757,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 3602.656,
+    "exit_time": "2026-12-02T05:43:00+00:00",
+    "fill_price": 3608.806,
+    "fill_time": "2026-12-02T05:20:00+00:00",
+    "r": -1.04149,
+    "r_if_sl": -1.04149,
+    "r_if_tp": 5.392887,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "asia",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 3608.561,
+    "id": "XAUUSDm:2026-12-02T05:20:00+00:00:supply_demand_reaction:bullish:M5",
+    "plan_rr": 5.43,
+    "plan_rr_net": 5.22,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3602.656,
+    "strategy": "supply_demand_reaction",
+    "symbol": "XAUUSDm",
+    "target": 3640.651,
+    "time": "2026-12-02T05:20:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": 3605.163,
+    "exit_time": "2026-12-02T05:36:00+00:00",
+    "fill_price": 3610.015,
+    "fill_time": "2026-12-02T05:25:00+00:00",
+    "r": -0.990811,
+    "r_if_sl": -0.990811,
+    "r_if_tp": 6.256075,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "net": {
+    "exit_price": 3605.163,
+    "exit_time": "2026-12-02T05:36:00+00:00",
+    "fill_price": 3610.215,
+    "fill_time": "2026-12-02T05:25:00+00:00",
+    "r": -1.031652,
+    "r_if_sl": -1.031652,
+    "r_if_tp": 6.215234,
+    "reason": null,
+    "spread_missing": false,
+    "status": "sl_hit"
+   },
+   "session": "asia",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 3610.06,
+    "id": "XAUUSDm:2026-12-02T05:25:00+00:00:fvg_ob_retracement:bullish:M5",
+    "plan_rr": 6.24,
+    "plan_rr_net": 5.96,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3605.163,
+    "strategy": "fvg_ob_retracement",
+    "symbol": "XAUUSDm",
+    "target": 3640.651,
+    "time": "2026-12-02T05:25:00+00:00",
+    "timeframe": "M5"
+   }
+  },
+  {
+   "gross": {
+    "exit_price": null,
+    "exit_time": null,
+    "fill_price": 3612.751,
+    "fill_time": "2026-12-02T06:35:00+00:00",
+    "open_r_at_data_end": -0.321819,
+    "r": null,
+    "r_if_sl": -1.004198,
+    "r_if_tp": 2.439878,
+    "reason": "data ended before SL or TP",
+    "spread_missing": false,
+    "status": "unresolved"
+   },
+   "net": {
+    "exit_price": null,
+    "exit_time": null,
+    "fill_price": 3612.951,
+    "fill_time": "2026-12-02T06:35:00+00:00",
+    "open_r_at_data_end": -0.339309,
+    "r": null,
+    "r_if_sl": -1.021688,
+    "r_if_tp": 2.422387,
+    "reason": "data ended before SL or TP",
+    "spread_missing": false,
+    "status": "unresolved"
+   },
+   "session": "asia",
+   "signal": {
+    "action": "BUY",
+    "direction": "bullish",
+    "entry": 3612.703,
+    "id": "XAUUSDm:2026-12-02T06:35:00+00:00:fvg_ob_retracement:bullish:M5",
+    "plan_rr": 2.44,
+    "plan_rr_net": 2.38,
+    "plan_status": "confirmed_needs_risk",
+    "stop": 3601.268,
+    "strategy": "fvg_ob_retracement",
+    "symbol": "XAUUSDm",
+    "target": 3640.651,
+    "time": "2026-12-02T06:35:00+00:00",
+    "timeframe": "M5"
+   }
+  }
+ ]
+}

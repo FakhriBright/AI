@@ -84,9 +84,10 @@ def _is_near_level(distance: float | None, atr: float | None) -> bool:
 def _valid_zone_for_side(zone: LevelZone, kind: str, current_price: float) -> bool:
     """A demand zone is usable for a bullish setup only while price has not
     broken below it (price >= zone low); a supply zone for a bearish setup only
-    while price has not broken above it (price <= zone high). Bounds must be a
-    real range."""
-    if zone.low >= zone.high:
+    while price has not broken above it (price <= zone high). A zone a closed
+    candle already closed through (levels.zone_invalidation) is never usable.
+    Bounds must be a real range."""
+    if zone.low >= zone.high or getattr(zone, "invalidated", False):
         return False
     if kind == "demand":
         return zone.level_type == "demand" and current_price >= zone.low

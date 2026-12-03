@@ -80,6 +80,19 @@ const entryReady = computed(() => life.value.state === 'ENTRY_VALID' && ['BUY', 
             </div>
           </div>
 
+          <div v-if="life.htf || life.confirmation_evidence" class="sp-reasons text-xs">
+            <span class="rule-label">HTF / LTF</span>
+            <ul>
+              <li v-if="life.htf">HTF gate: <strong>{{ human(life.htf.state) }}</strong> — {{ (life.htf.reasons || [])[0] }}</li>
+              <li v-if="life.confirmation_evidence">
+                LTF confirmation ({{ life.confirmation_evidence.required }}):
+                <strong>{{ life.confirmation_evidence.satisfied ? 'satisfied' : 'missing' }}</strong>
+                <template v-if="life.confirmation_evidence.event_id"> · {{ life.confirmation_evidence.event_id }}</template>
+                <template v-for="m in life.confirmation_evidence.missing || []" :key="m"> · {{ m }}</template>
+              </li>
+            </ul>
+          </div>
+
           <div v-if="life.reasons?.length" class="sp-reasons text-xs">
             <span class="rule-label">Lifecycle</span>
             <ul><li v-for="r in life.reasons" :key="r">{{ r }}</li></ul>

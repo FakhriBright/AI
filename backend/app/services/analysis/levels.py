@@ -25,6 +25,10 @@ class LevelZone:
     # a supply/demand zone; with its timeframe (evidence freshness). Optional.
     time_utc: object = None
     time_timeframe: str | None = None
+    # Supply/demand only (see zone_invalidation): a later CLOSED candle of the
+    # zone's timeframe closed beyond the far edge; the time of that close.
+    invalidated: bool = False
+    invalidated_time: object = None
 
 
 @dataclass
@@ -135,6 +139,26 @@ def _cluster_levels(
     return zones
 
 
+def zone_invalidation(closed_after: list, direction: str, low: float, high: float):
+    """The single supply/demand invalidation rule (same as SMC FVG / order
+    blocks): the first CLOSED candle after the zone formed whose close is
+    beyond the far edge - demand (bullish) below `low`, supply (bearish) above
+    `high`. A touch, a partial entry or a wick beyond does not invalidate.
+    `closed_after` must hold closed candles only (a forming bar's close is not
+    final). Returns that candle, or None."""
+    for c in closed_after:
+        if (c.close < low) if direction == "bullish" else (c.close > high):
+            return c
+    return None
+
+
+def zone_state(zone) -> str:
+    """Supply/demand lifecycle: fresh (untouched) -> mitigated (traded into,
+    still holding) -> invalidated (closed through). Never reverts."""
+    get = zone.get if isinstance(zone, dict) else (lambda k: getattr(zone, k, None))
+    return "invalidated" if get("invalidated") else "fresh" if get("is_fresh") else "mitigated"
+
+
 def _build_supply_demand_zones(context: MultiTimeframeContext) -> tuple[list[LevelZone], list[LevelZone]]:
     supply_zones = []
     demand_zones = []
@@ -167,7 +191,8 @@ def _build_supply_demand_zones(context: MultiTimeframeContext) -> tuple[list[Lev
                         if candles[j].low <= zone_high:
                             is_fresh = False
                             break
-                            
+                    invalid = zone_invalidation(candles[i+2:], "bullish", zone_low, zone_high)
+
                     demand_zones.append(LevelZone(
                         price=(zone_low + zone_high)/2,
                         low=zone_low,
@@ -178,6 +203,8 @@ def _build_supply_demand_zones(context: MultiTimeframeContext) -> tuple[list[Lev
                         is_fresh=is_fresh,
                         time_utc=getattr(base_candle, "time_utc", None),
                         time_timeframe=timeframe,
+                        invalidated=invalid is not None,
+                        invalidated_time=getattr(invalid, "time_utc", None),
                     ))
                 elif is_bearish_impulse:
                     zone_low = min(base_candle.low, next_candle.high)
@@ -188,7 +215,8 @@ def _build_supply_demand_zones(context: MultiTimeframeContext) -> tuple[list[Lev
                         if candles[j].high >= zone_low:
                             is_fresh = False
                             break
-                            
+                    invalid = zone_invalidation(candles[i+2:], "bearish", zone_low, zone_high)
+
                     supply_zones.append(LevelZone(
                         price=(zone_low + zone_high)/2,
                         low=zone_low,
@@ -199,6 +227,8 @@ def _build_supply_demand_zones(context: MultiTimeframeContext) -> tuple[list[Lev
                         is_fresh=is_fresh,
                         time_utc=getattr(base_candle, "time_utc", None),
                         time_timeframe=timeframe,
+                        invalidated=invalid is not None,
+                        invalidated_time=getattr(invalid, "time_utc", None),
                     ))
                     
     return supply_zones, demand_zones

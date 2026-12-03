@@ -44,6 +44,7 @@ from app.services.analysis.candles import TIMEFRAME_MINUTES
 from app.services.analysis.levels import price_tolerance, zones_overlap
 from app.services.strategy.catalog import BY_ID, StrategySpec
 from app.services.strategy.evidence import age_in_bars, level_evidence_id
+from app.services.strategy.htf_context import diagnose, poi_inventory
 
 SCAN_TIMEFRAMES = ("H1", "M30", "M15", "M5")
 CONFIRMATION_TF = {"H1": "M15", "M30": "M15", "M15": "M5", "M5": "M5"}
@@ -149,7 +150,9 @@ def _score(ctx: _Ctx, spec: StrategySpec, c: dict[str, Any]) -> tuple[int, dict[
     if reg["regime"] in ("TRENDING", "VOLATILE") and reg.get("direction") == _opposite(d):
         parts["regime_direction_opposed"] = -10
 
-    htf = ctx.mtf.get("htf_bias")
+    # Unified external HTF bias (Stage 6); legacy internal htf_bias otherwise.
+    htf = ((ctx.mtf.get("unified") or {}).get("htf_bias")
+           if "unified" in (ctx.mtf or {}) else ctx.mtf.get("htf_bias"))
     if htf == d:
         parts["htf_aligned"] = 15
     elif htf == _opposite(d):
@@ -482,8 +485,10 @@ def supply_demand_reaction(ctx: _Ctx) -> list[dict[str, Any]]:
         for zone in getattr(ctx.levels, attr, None) or []:
             if getattr(zone, "time_timeframe", None) not in SCAN_TIMEFRAMES or zone.low >= zone.high:
                 continue
+            if getattr(zone, "invalidated", False):
+                continue  # closed through (levels.zone_invalidation): never a reaction zone again
             if (d == "bullish" and ctx.price < zone.low) or (d == "bearish" and ctx.price > zone.high):
-                continue  # broken through: not a reaction zone
+                continue  # price beyond the zone: not a reaction zone
             if level_evidence_id(kind, zone) not in ctx.items:
                 continue  # only zones the evidence engine actually reports
             c = _level_strategy(ctx, "supply_demand_reaction", kind, zone, d, [])
@@ -510,9 +515,16 @@ def build_candidates(
     mtf: dict[str, Any],
     levels: Any,
     current_price: float | None,
+    market_bias: Any = None,
+    htf_gating: bool | None = None,
 ) -> list[dict[str, Any]]:
     """Every supported strategy's candidates, ranked (eligible first, then
-    score, freshness, proximity). Deterministic for identical inputs."""
+    HTF-qualified before countertrend, score, freshness, proximity).
+    Deterministic for identical inputs.
+
+    Every candidate carries `htf` diagnostics (htf_context.diagnose). With
+    HTF gating on (default: settings.htf_gating_enabled) a candidate whose
+    HTF state does not pass becomes ineligible with that reason as blocker."""
     ctx = _Ctx(smc_reads, evidence, regimes, mtf, levels, current_price)
     out: list[dict[str, Any]] = []
     for tf in SCAN_TIMEFRAMES:
@@ -530,6 +542,20 @@ def build_candidates(
         if c["key"] not in seen:
             seen.add(c["key"])
             unique.append(c)
+
+    if htf_gating is None:
+        try:
+            from app.core.config import settings
+
+            htf_gating = bool(settings.htf_gating_enabled)
+        except Exception:  # noqa: BLE001
+            htf_gating = True
+    inventory = poi_inventory(ctx.evidence)
+    for c in unique:
+        c["htf"] = diagnose(c, inventory, ctx.smc, ctx.evidence, ctx.mtf, market_bias)
+        if htf_gating and c["eligible"] and not c["htf"]["passes"]:
+            c["blockers"].append(f"HTF {c['htf']['state']}: {c['htf']['reasons'][0]}")
+            c["eligible"] = False
     unique.sort(key=rank_key)
     return unique
 
@@ -538,6 +564,7 @@ def rank_key(c: dict[str, Any]) -> tuple:
     fresh = c["primary"].get("freshness_bars")
     return (
         not c["eligible"],
+        (c.get("htf") or {}).get("state") == "QUALIFIED_COUNTERTREND",
         -c["score"],
         fresh if fresh is not None else 10**6,
         c["distance_atr"] if c["distance_atr"] is not None else 10**6,

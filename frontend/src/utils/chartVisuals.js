@@ -360,7 +360,7 @@ export function assignEmphasis(items, { currentPrice = null } = {}) {
     if (HISTORICAL_STATUS.has(o.status) || (it.swingRank ?? 0) >= 2) e = 'historical'
     else if (o.layer === 'trade_plan' || o.layer === 'strategy') e = 'primary'
     else if (it.type === 'scenario' && ['primary', 'unranked'].includes(o.meta?.tier)) e = 'primary'
-    else if ((it.type === 'bos' || it.type === 'choch') && !it.htf) e = 'primary'
+    else if (['bos', 'choch', 'ext_bos', 'ext_choch'].includes(it.type) && !it.htf) e = 'primary'
     out.set(o.id, e)
   }
 
@@ -625,6 +625,21 @@ export function buildMarketRead({
     text: `${tf} ${words(tfs[tf]?.structure) || 'n/a'}${event ? ` · last ${event.name} ${fmt(event.price)} (${event.status})` : ' · no BOS/CHoCH in this analysis'}`,
     ids: event ? [event.id] : [], tone: event ? normDirection(event.color) : null,
   })
+
+  // C1b. External (major-swing) structure: the engine's external trend per
+  // timeframe in scope (chart + its HTF references) and the latest external
+  // event; only timeframes whose analysis carries external objects.
+  const ext = overlays.filter((o) => scope.has(o.timeframe) && typed(['ext_swing', 'ext_bos', 'ext_choch'], o))
+  if (ext.length) {
+    const tfsWith = [...new Set(ext.map((o) => o.timeframe))].sort((a, b) => tfRankLocal(a) - tfRankLocal(b))
+    const trendOf = (t) => ext.find((o) => o.timeframe === t && o.meta?.external_trend)?.meta.external_trend || 'n/a'
+    const lastExt = ext.filter((o) => typed(['ext_bos', 'ext_choch'], o)).sort((a, b) => when(b).localeCompare(when(a)))[0]
+    lines.push({
+      key: 'external', label: 'External',
+      text: `${tfsWith.map((t) => `${t} ${trendOf(t)}`).join(' · ')}${lastExt ? ` · last ${lastExt.timeframe} ${lastExt.name} ${fmt(lastExt.price)}` : ''}`,
+      ids: lastExt ? [lastExt.id] : [], tone: lastExt ? normDirection(lastExt.color) : null,
+    })
+  }
 
   // C2. Relevant liquidity: nearest active pool above / below, latest sweep
   if (price !== null) {

@@ -507,8 +507,10 @@ _STATUS_BLOCKERS = {
     "waiting": "Belum ada trigger yang terkonfirmasi (trade plan status: waiting).",
     "confirmed_needs_stop": "Trigger terkonfirmasi tetapi stop belum valid.",
     "confirmed_needs_risk": "Trigger terkonfirmasi tetapi risk settings belum diisi.",
+    "confirmed_needs_target": "Trigger terkonfirmasi tetapi tidak ada target valid di depan entry; tidak ada setup yang bisa dieksekusi.",
     "rr_below_minimum": "Level lengkap tetapi RR (setelah spread) di bawah minimum; tidak ada setup yang bisa dieksekusi.",
     "strategy_not_confirmed": "Plan lengkap tetapi lifecycle strategi aktif belum ENTRY_VALID; tidak ada setup yang bisa dieksekusi.",
+    "stop_integrity_failed": "Stop struktural terlalu dekat dibanding spread / noise ATR (atau geometrinya tidak valid); tidak ada setup yang bisa dieksekusi.",
 }
 
 
@@ -646,6 +648,7 @@ def build_strategy_view(ai_context: dict[str, Any]) -> dict[str, Any]:
             "zone": [_engine_price(zone.get("low"), digits), _engine_price(zone.get("high"), digits)],
             "invalidation": _engine_price(active.get("invalidation_price"), digits), "score": active.get("score"),
             "regime": active.get("regime"),
+            "htf": ((life.get("htf") or {}).get("state")),
             "for": [_evidence_label(e) for e in (active.get("evidence_for") or [])[:3]],
             "against": [_evidence_label(e) for e in (active.get("evidence_against") or [])[:2]],
         } if active else None,
