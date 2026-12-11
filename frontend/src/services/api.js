@@ -8,7 +8,11 @@ export function getApiBaseUrl() {
   if (customUrl && customUrl.trim()) {
     return customUrl.trim().replace(/\/+$/, '')
   }
+  return defaultApiBaseUrl()
+}
 
+// Without a saved override: env URL, else the host that served this page, port 8000.
+export function defaultApiBaseUrl() {
   const envUrl = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL
   if (envUrl && envUrl.trim()) {
     return envUrl.trim().replace(/\/+$/, '')
@@ -30,7 +34,7 @@ export function setApiBaseUrl(url) {
 
 async function request(endpoint, options = {}) {
   const baseUrl = getApiBaseUrl()
-  const url = `${baseUrl}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`
+  const path = `${endpoint.startsWith('/') ? '' : '/'}${endpoint}`
 
   const headers = {
     'Content-Type': 'application/json',
@@ -44,14 +48,29 @@ async function request(endpoint, options = {}) {
 
   let response
   try {
-    response = await fetch(url, {
+    response = await fetch(`${baseUrl}${path}`, {
       ...options,
       headers,
     })
   } catch (netErr) {
-    throw new Error(
-      `Network connection failure to backend (${baseUrl}): ${netErr.message}. Make sure backend server is running.`
-    )
+    // A URL saved in System Settings can go stale (e.g. the host's LAN IP
+    // changed). When it is unreachable, retry once on the default URL; if that
+    // answers, the dead override is dropped so later requests go there directly.
+    const fallback = defaultApiBaseUrl()
+    if (fallback === baseUrl) {
+      throw new Error(
+        `Network connection failure to backend (${baseUrl}): ${netErr.message}. Make sure backend server is running.`
+      )
+    }
+    try {
+      response = await fetch(`${fallback}${path}`, { ...options, headers })
+    } catch {
+      throw new Error(
+        `Network connection failure to backend (${baseUrl}, fallback ${fallback}): ${netErr.message}. Make sure backend server is running.`
+      )
+    }
+    console.warn(`Saved API URL ${baseUrl} is unreachable; using ${fallback} and clearing the saved override.`)
+    setApiBaseUrl(null)
   }
 
   if (response.status === 401) {
