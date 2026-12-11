@@ -22,8 +22,23 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 5173,
+    // Reachable under any hostname / IP (LAN, Tailscale, tunnels).
+    allowedHosts: true,
     watch: {
       usePolling: true,
+    },
+    // Same-origin API: the browser calls /api/... on whatever address served
+    // the page; the dev server forwards it to the backend. Only this port has
+    // to be reachable, so login works from any network / IP. Target: the
+    // compose service inside Docker, localhost:8000 otherwise (override with
+    // API_PROXY_TARGET).
+    proxy: {
+      '/api': {
+        target: process.env.API_PROXY_TARGET
+          || (existsSync('/.dockerenv') ? 'http://backend:8000' : 'http://localhost:8000'),
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api/, ''),
+      },
     },
   },
 })

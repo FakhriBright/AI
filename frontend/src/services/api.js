@@ -11,17 +11,15 @@ export function getApiBaseUrl() {
   return defaultApiBaseUrl()
 }
 
-// Without a saved override: env URL, else the host that served this page, port 8000.
+// Without a saved override: env URL, else the same origin as this page under
+// /api (vite.config.js proxies it to the backend), so any host / IP works.
 export function defaultApiBaseUrl() {
   const envUrl = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL
   if (envUrl && envUrl.trim()) {
     return envUrl.trim().replace(/\/+$/, '')
   }
 
-  const protocol = window.location.protocol || 'http:'
-  const hostname = window.location.hostname || 'localhost'
-
-  return `${protocol}//${hostname}:8000`
+  return `${window.location.origin}/api`
 }
 
 export function setApiBaseUrl(url) {
